@@ -1,0 +1,744 @@
+﻿<Window x:Class="SistemaTienda.ReportesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Reportes — Licorería"
+        Height="820" Width="1366"
+        MinHeight="720" MinWidth="1200"
+        WindowState="Maximized"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource AppBackground}"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+
+    <Window.Resources>
+        <Style x:Key="CleanDataGrid" TargetType="DataGrid">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="GridLinesVisibility" Value="None"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="RowBackground" Value="Transparent"/>
+            <Setter Property="AlternatingRowBackground" Value="#FAFBFC"/>
+            <Setter Property="RowHeight" Value="36"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+        <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="#F9FAFB"/>
+            <Setter Property="Foreground" Value="#6B7280"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="BorderBrush" Value="#E5E7EB"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+        </Style>
+        <Style TargetType="DataGridCell">
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridCell">
+                        <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="#EEF2FF"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Tab moderno -->
+        <Style x:Key="ModernTabItem" TargetType="TabItem">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="18,10"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="border" Background="Transparent"
+                                BorderBrush="Transparent" BorderThickness="0,0,0,2"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter x:Name="content" ContentSource="Header"
+                                              VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="border" Property="BorderBrush" Value="{StaticResource Brand}"/>
+                                <Setter Property="Foreground" Value="{StaticResource Brand}"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="StatCard" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource Surface}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderSoft}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="14,12"/>
+        </Style>
+
+        <Style x:Key="StatLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+        </Style>
+    </Window.Resources>
+
+    <Window.Triggers>
+        <EventTrigger RoutedEvent="Loaded">
+            <BeginStoryboard>
+                <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="MainGrid"
+                                     Storyboard.TargetProperty="Opacity"
+                                     From="0" To="1" Duration="0:0:0.3"
+                                     EasingFunction="{StaticResource EaseOut}"/>
+                </Storyboard>
+            </BeginStoryboard>
+        </EventTrigger>
+    </Window.Triggers>
+
+    <Grid x:Name="MainGrid" Opacity="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- TOPBAR -->
+        <Border Grid.Row="0" Background="{StaticResource Surface}"
+                BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,0,0,1" Height="62">
+            <Grid Margin="24,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <Button x:Name="btnVolverMenu" Grid.Column="0"
+                        Style="{StaticResource IconButton}"
+                        Click="BtnVolverMenu_Click" VerticalAlignment="Center" ToolTip="Volver">
+                    <TextBlock Text="←" FontSize="18" Foreground="{StaticResource TextPrimary}"/>
+                </Button>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Border Width="32" Height="32" CornerRadius="8" Background="{StaticResource BrandLight}">
+                        <TextBlock Text="📊" FontSize="14" FontFamily="Segoe UI Emoji"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
+                        <TextBlock Text="Reportes" FontSize="14" FontWeight="Medium"
+                                   Foreground="{StaticResource TextPrimary}"/>
+                        <TextBlock x:Name="txtInfoReporte"
+                                   Text="Análisis de ventas, inventario, devoluciones y mermas"
+                                   FontSize="10" Foreground="{StaticResource TextSecondary}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- TAB CONTROL -->
+        <Border Grid.Row="1" Background="{StaticResource Surface}" Margin="24,16,24,24">
+            <TabControl Background="Transparent" BorderThickness="0">
+                <TabControl.Resources>
+                    <Style TargetType="TabItem" BasedOn="{StaticResource ModernTabItem}"/>
+                </TabControl.Resources>
+
+                <!-- ====== TAB 1: VENTAS ====== -->
+                <TabItem x:Name="tabVentas" Header="📈 Ventas">
+                    <Grid Margin="0,16,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Filtros de fecha + acciones -->
+                        <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0,0,0,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="160"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="160"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <TextBlock Grid.Column="0" Text="Desde:"
+                                           FontSize="11" Foreground="{StaticResource TextSecondary}"
+                                           VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <DatePicker x:Name="dpFechaInicio" Grid.Column="1"
+                                            Height="36" FontSize="11" VerticalContentAlignment="Center"/>
+
+                                <TextBlock Grid.Column="2" Text="Hasta:"
+                                           FontSize="11" Foreground="{StaticResource TextSecondary}"
+                                           VerticalAlignment="Center" Margin="14,0,8,0"/>
+                                <DatePicker x:Name="dpFechaFin" Grid.Column="3"
+                                            Height="36" FontSize="11" VerticalContentAlignment="Center"/>
+
+                                <Button x:Name="btnBuscarVentas" Grid.Column="4"
+                                        Style="{StaticResource PrimaryButton}"
+                                        Padding="16,8" Margin="14,0,8,0" Click="BtnBuscarVentas_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="🔍" FontSize="11" Margin="0,0,6,0"/>
+                                        <TextBlock Text="Buscar" FontSize="11" FontWeight="Medium"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="btnVentasHoy" Grid.Column="5"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Padding="14,8" Click="BtnVentasHoy_Click">
+                                    <TextBlock Text="📅 Hoy" FontSize="11"/>
+                                </Button>
+
+                                <Button x:Name="btnLimpiarFiltros" Grid.Column="7"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Padding="14,8" Margin="0,0,8,0" Click="BtnLimpiarFiltros_Click">
+                                    <TextBlock Text="Limpiar" FontSize="11"/>
+                                </Button>
+
+                                <Button x:Name="btnExportarExcel" Grid.Column="8"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Padding="14,8" Click="BtnExportarExcel_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="📊" FontSize="11" FontFamily="Segoe UI Emoji" Margin="0,0,6,0"/>
+                                        <TextBlock Text="Exportar Excel" FontSize="11"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                        </Border>
+
+                        <!-- Stat cards -->
+                        <Grid Grid.Row="1" Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Style="{StaticResource StatCard}" Margin="0,0,4,0">
+                                <StackPanel>
+                                    <TextBlock Text="TOTAL VENTAS" Style="{StaticResource StatLabel}"/>
+                                    <TextBlock x:Name="txtTotalVentas" Text="$0.00"
+                                               FontSize="18" FontWeight="Medium"
+                                               Foreground="{StaticResource Success}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="1" Style="{StaticResource StatCard}" Margin="4,0,4,0">
+                                <StackPanel>
+                                    <TextBlock Text="N° VENTAS" Style="{StaticResource StatLabel}"/>
+                                    <TextBlock x:Name="txtNumeroVentas" Text="0"
+                                               FontSize="18" FontWeight="Medium"
+                                               Foreground="{StaticResource Brand}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="2" Style="{StaticResource StatCard}" Margin="4,0,4,0">
+                                <StackPanel>
+                                    <TextBlock Text="PRODUCTOS" Style="{StaticResource StatLabel}"/>
+                                    <TextBlock x:Name="txtProductosVendidos" Text="0"
+                                               FontSize="18" FontWeight="Medium"
+                                               Foreground="{StaticResource Warning}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="3" Style="{StaticResource StatCard}" Margin="4,0,4,0">
+                                <StackPanel>
+                                    <TextBlock Text="PROMEDIO" Style="{StaticResource StatLabel}"/>
+                                    <TextBlock x:Name="txtVentaPromedio" Text="$0.00"
+                                               FontSize="18" FontWeight="Medium"
+                                               Foreground="#7C3AED"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="4" Style="{StaticResource StatCard}" Margin="4,0,4,0">
+                                <StackPanel>
+                                    <TextBlock Text="EFECTIVO" Style="{StaticResource StatLabel}"/>
+                                    <TextBlock x:Name="txtEfectivo" Text="$0.00"
+                                               FontSize="18" FontWeight="Medium"
+                                               Foreground="{StaticResource Success}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="5" Style="{StaticResource StatCard}" Margin="4,0,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="TARJETAS" Style="{StaticResource StatLabel}"/>
+                                    <TextBlock x:Name="txtTarjetas" Text="$0.00"
+                                               FontSize="18" FontWeight="Medium"
+                                               Foreground="{StaticResource Info}"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- DataGrid Ventas -->
+                        <Border Grid.Row="2" Style="{StaticResource Card}" Padding="0">
+                            <DataGrid x:Name="dgVentas" Style="{StaticResource CleanDataGrid}" Margin="12">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="ID" Binding="{Binding folio_venta}" Width="80"/>
+                                    <DataGridTextColumn Header="Fecha / hora" Width="160">
+                                        <DataGridTextColumn.Binding>
+                                            <Binding Path="fecha_hora" StringFormat="dd/MM/yyyy HH:mm:ss"/>
+                                        </DataGridTextColumn.Binding>
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="FontFamily" Value="Consolas"/>
+                                                <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Empleado" Binding="{Binding empleado_nombre}" Width="160"/>
+                                    <DataGridTextColumn Header="Turno" Binding="{Binding turno}" Width="80"/>
+                                    <DataGridTextColumn Header="Método" Binding="{Binding metodo_pago}" Width="120"/>
+                                    <DataGridTextColumn Header="Total" Binding="{Binding total, StringFormat=C2}" Width="*">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="FontWeight" Value="Medium"/>
+                                                <Setter Property="HorizontalAlignment" Value="Right"/>
+                                                <Setter Property="Padding" Value="0,0,16,0"/>
+                                                <Setter Property="Foreground" Value="{StaticResource Success}"/>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTemplateColumn Header="" Width="80">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Button Click="BtnVerDetalles_Click"
+                                                        Tag="{Binding folio_venta}"
+                                                        Height="26" Padding="10,0"
+                                                        Background="{StaticResource BrandLight}"
+                                                        Foreground="{StaticResource Brand}"
+                                                        BorderThickness="0" FontSize="10" FontWeight="Medium"
+                                                        Cursor="Hand">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border Background="{TemplateBinding Background}"
+                                                                    CornerRadius="5" Padding="{TemplateBinding Padding}">
+                                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                            </Border>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                    👁 Ver
+                                                </Button>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Border>
+                    </Grid>
+                </TabItem>
+
+                <!-- ====== TAB 2: INVENTARIO ====== -->
+                <TabItem x:Name="tabInventario" Header="📦 Inventario">
+                    <Grid Margin="0,16,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Stock bajo -->
+                        <Border Grid.Row="0" Style="{StaticResource Card}" Padding="0" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+                                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="20,18,20,10">
+                                    <TextBlock Text="⚠️" FontSize="14" FontFamily="Segoe UI Emoji"
+                                               Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Productos con stock bajo"
+                                               FontSize="13" FontWeight="Medium"
+                                               Foreground="{StaticResource TextPrimary}"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <DataGrid x:Name="dgStockBajo" Grid.Row="1"
+                                          Style="{StaticResource CleanDataGrid}" Margin="12,0,12,12">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Código" Binding="{Binding codigo_barras}" Width="140"/>
+                                        <DataGridTextColumn Header="Producto" Binding="{Binding nombre}" Width="*"/>
+                                        <DataGridTextColumn Header="Stock actual" Binding="{Binding stock_actual}" Width="110"/>
+                                        <DataGridTextColumn Header="Mínimo" Binding="{Binding stock_minimo}" Width="100"/>
+                                        <DataGridTextColumn Header="Faltante" Binding="{Binding cantidad_faltante}" Width="100">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource Danger}"/>
+                                                    <Setter Property="FontWeight" Value="Medium"/>
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </Border>
+
+                        <!-- Top productos -->
+                        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="0" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="180"/>
+                                </Grid.RowDefinitions>
+                                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="20,18,20,10">
+                                    <TextBlock Text="🏆" FontSize="14" FontFamily="Segoe UI Emoji"
+                                               Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Top productos más vendidos"
+                                               FontSize="13" FontWeight="Medium"
+                                               Foreground="{StaticResource TextPrimary}"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <DataGrid x:Name="dgTopProductos" Grid.Row="1"
+                                          Style="{StaticResource CleanDataGrid}" Margin="12,0,12,12">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Producto" Binding="{Binding nombre}" Width="*"/>
+                                        <DataGridTextColumn Header="Vendidos" Binding="{Binding total_vendido}" Width="120"/>
+                                        <DataGridTextColumn Header="Ingresos" Binding="{Binding ingresos_generados, StringFormat=C2}" Width="160">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="FontWeight" Value="Medium"/>
+                                                    <Setter Property="Foreground" Value="{StaticResource Success}"/>
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </Border>
+
+                        <!-- Próximos a caducar -->
+                        <Border Grid.Row="2" x:Name="panelCaducar" Style="{StaticResource Card}" Padding="0">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+                                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="20,18,20,10">
+                                    <TextBlock Text="⏰" FontSize="14" FontFamily="Segoe UI Emoji"
+                                               Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Próximos a caducar"
+                                               FontSize="13" FontWeight="Medium"
+                                               Foreground="{StaticResource TextPrimary}"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <DataGrid x:Name="dgProximosCaducar" Grid.Row="1"
+                                          Style="{StaticResource CleanDataGrid}" Margin="12,0,12,12">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Producto" Binding="{Binding producto}" Width="*"/>
+                                        <DataGridTextColumn Header="Lote" Binding="{Binding numero_lote}" Width="120"/>
+                                        <DataGridTextColumn Header="Cantidad" Binding="{Binding cantidad_actual}" Width="100"/>
+                                        <DataGridTextColumn Header="Caduca" Binding="{Binding fecha_caducidad, StringFormat=dd/MM/yyyy}" Width="120"/>
+                                        <DataGridTextColumn Header="Días restantes" Binding="{Binding dias_restantes}" Width="120">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource Warning}"/>
+                                                    <Setter Property="FontWeight" Value="Medium"/>
+                                                    <Setter Property="HorizontalAlignment" Value="Center"/>
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </TabItem>
+
+                <!-- ====== TAB 3: DEVOLUCIONES ====== -->
+                <TabItem x:Name="tabDevoluciones" Header="↩️ Devoluciones">
+                    <Border Style="{StaticResource Card}" Padding="0" Margin="0,16,0,0">
+                        <DataGrid x:Name="dgDevoluciones" Style="{StaticResource CleanDataGrid}" Margin="12">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Folio" Binding="{Binding folio_devolucion}" Width="140"/>
+                                <DataGridTextColumn Header="Venta original" Binding="{Binding folio_venta_original}" Width="110"/>
+                                <DataGridTextColumn Header="Fecha / hora" Width="160">
+                                    <DataGridTextColumn.Binding>
+                                        <Binding Path="fecha_hora" StringFormat="dd/MM/yyyy HH:mm:ss"/>
+                                    </DataGridTextColumn.Binding>
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="FontFamily" Value="Consolas"/>
+                                            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="Empleado" Binding="{Binding empleado_proceso}" Width="160"/>
+                                <DataGridTextColumn Header="Método" Binding="{Binding metodo_devolucion}" Width="120"/>
+                                <DataGridTextColumn Header="Motivo" Binding="{Binding motivo}" Width="*"/>
+                                <DataGridTextColumn Header="Monto" Binding="{Binding monto_devuelto, StringFormat=C2}" Width="120">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="FontWeight" Value="Medium"/>
+                                            <Setter Property="Foreground" Value="{StaticResource Danger}"/>
+                                            <Setter Property="HorizontalAlignment" Value="Right"/>
+                                            <Setter Property="Padding" Value="0,0,12,0"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Border>
+                </TabItem>
+
+                <!-- ====== TAB 4: MERMAS ====== -->
+                <TabItem x:Name="tabMermas" Header="⚠️ Mermas">
+                    <Border Style="{StaticResource Card}" Padding="0" Margin="0,16,0,0">
+                        <DataGrid x:Name="dgMermas" Style="{StaticResource CleanDataGrid}" Margin="12">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Fecha / hora" Width="160">
+                                    <DataGridTextColumn.Binding>
+                                        <Binding Path="fecha_hora" StringFormat="dd/MM/yyyy HH:mm:ss"/>
+                                    </DataGridTextColumn.Binding>
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="FontFamily" Value="Consolas"/>
+                                            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="Producto" Binding="{Binding producto_nombre}" Width="*"/>
+                                <DataGridTextColumn Header="Cantidad" Binding="{Binding cantidad}" Width="100"/>
+                                <DataGridTextColumn Header="Tipo" Binding="{Binding tipo_merma}" Width="120"/>
+                                <DataGridTextColumn Header="Motivo" Binding="{Binding motivo_descripcion}" Width="220">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+                                            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="Valor" Binding="{Binding valor_merma, StringFormat=C2}" Width="120">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="FontWeight" Value="Medium"/>
+                                            <Setter Property="Foreground" Value="{StaticResource Danger}"/>
+                                            <Setter Property="HorizontalAlignment" Value="Right"/>
+                                            <Setter Property="Padding" Value="0,0,12,0"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Border>
+                </TabItem>
+
+                <!-- ====== TAB 5: CORTES DE CAJA ====== -->
+                <TabItem x:Name="tabCortes" Header="💵 Cortes">
+                    <Border Style="{StaticResource Card}" Padding="0" Margin="0,16,0,0">
+                        <DataGrid x:Name="dgCortes" Style="{StaticResource CleanDataGrid}" Margin="12">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Fecha" Binding="{Binding fecha, StringFormat=dd/MM/yyyy}" Width="110"/>
+                                <DataGridTextColumn Header="Cajero" Binding="{Binding cajero}" Width="160"/>
+                                <DataGridTextColumn Header="Turno" Binding="{Binding turno}" Width="100"/>
+                                <DataGridTextColumn Header="Inicial" Binding="{Binding monto_inicial, StringFormat=C2}" Width="100"/>
+                                <DataGridTextColumn Header="Ventas" Binding="{Binding total_ventas, StringFormat=C2}" Width="120">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="FontWeight" Value="Medium"/>
+                                            <Setter Property="Foreground" Value="{StaticResource Success}"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="Esperado" Binding="{Binding monto_esperado, StringFormat=C2}" Width="110"/>
+                                <DataGridTextColumn Header="Físico" Binding="{Binding monto_fisico_real, StringFormat=C2}" Width="110"/>
+                                <DataGridTextColumn Header="Diferencia" Binding="{Binding diferencia, StringFormat=C2}" Width="110">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="FontWeight" Value="Medium"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="Estado" Binding="{Binding estado}" Width="*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Border>
+                </TabItem>
+
+                <!-- ====== TAB 6: COMPRAS PAGADAS ====== -->
+                <TabItem x:Name="tabComprasPagadas" Header="🛒 Compras pagadas">
+                    <Grid Margin="0,16,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Filtros de fecha + botones -->
+                        <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0,0,0,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="160"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="160"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <TextBlock Grid.Column="0" Text="Desde:"
+                                           FontSize="11" Foreground="{StaticResource TextSecondary}"
+                                           VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <DatePicker x:Name="dpCompraFechaInicio" Grid.Column="1"
+                                            Height="36" FontSize="11" VerticalContentAlignment="Center"/>
+
+                                <TextBlock Grid.Column="2" Text="Hasta:"
+                                           FontSize="11" Foreground="{StaticResource TextSecondary}"
+                                           VerticalAlignment="Center" Margin="14,0,8,0"/>
+                                <DatePicker x:Name="dpCompraFechaFin" Grid.Column="3"
+                                            Height="36" FontSize="11" VerticalContentAlignment="Center"/>
+
+                                <Button x:Name="btnBuscarCompras" Grid.Column="4"
+                                        Style="{StaticResource PrimaryButton}"
+                                        Padding="16,8" Margin="14,0,8,0" Click="BtnBuscarCompras_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="🔍" FontSize="11" Margin="0,0,6,0"/>
+                                        <TextBlock Text="Buscar" FontSize="11" FontWeight="Medium"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="btnComprasHoy" Grid.Column="5"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Padding="14,8" Click="BtnComprasHoy_Click">
+                                    <TextBlock Text="📅 Hoy" FontSize="11"/>
+                                </Button>
+
+                                <Button x:Name="btnExportarComprasExcel" Grid.Column="7"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Padding="14,8" Click="BtnExportarComprasExcel_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="📊" FontSize="11" FontFamily="Segoe UI Emoji" Margin="0,0,6,0"/>
+                                        <TextBlock Text="Exportar Excel" FontSize="11"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                        </Border>
+
+                        <!-- Stat cards compras -->
+                        <Grid Grid.Row="1" Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Style="{StaticResource StatCard}" Margin="0,0,4,0">
+                                <StackPanel>
+                                    <TextBlock Text="TOTAL COMPRAS" Style="{StaticResource StatLabel}"/>
+                                    <TextBlock x:Name="txtTotalCompras" Text="$0.00"
+                                               FontSize="18" FontWeight="Medium"
+                                               Foreground="{StaticResource Danger}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="1" Style="{StaticResource StatCard}" Margin="4,0,4,0">
+                                <StackPanel>
+                                    <TextBlock Text="N° COMPRAS" Style="{StaticResource StatLabel}"/>
+                                    <TextBlock x:Name="txtNumeroCompras" Text="0"
+                                               FontSize="18" FontWeight="Medium"
+                                               Foreground="{StaticResource Brand}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="2" Style="{StaticResource StatCard}" Margin="4,0,4,0">
+                                <StackPanel>
+                                    <TextBlock Text="PRODUCTOS" Style="{StaticResource StatLabel}"/>
+                                    <TextBlock x:Name="txtProductosComprados" Text="0"
+                                               FontSize="18" FontWeight="Medium"
+                                               Foreground="{StaticResource Warning}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="3" Style="{StaticResource StatCard}" Margin="4,0,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="A CRÉDITO" Style="{StaticResource StatLabel}"/>
+                                    <TextBlock x:Name="txtComprasCredito" Text="$0.00"
+                                               FontSize="18" FontWeight="Medium"
+                                               Foreground="#7C3AED"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- DataGrid compras pagadas -->
+                        <Border Grid.Row="2" Style="{StaticResource Card}" Padding="0">
+                            <DataGrid x:Name="dgComprasPagadas" Style="{StaticResource CleanDataGrid}" Margin="12">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Folio orden" Binding="{Binding folio_orden}" Width="140"/>
+                                    <DataGridTextColumn Header="Proveedor" Binding="{Binding proveedor}" Width="*"/>
+                                    <DataGridTextColumn Header="Fecha compra" Binding="{Binding fecha_compra, StringFormat=dd/MM/yyyy}" Width="110"/>
+                                    <DataGridTextColumn Header="Fecha pago" Binding="{Binding fecha_pago, StringFormat=dd/MM/yyyy}" Width="110"/>
+                                    <DataGridTextColumn Header="Método" Binding="{Binding metodo_pago}" Width="120"/>
+                                    <DataGridTextColumn Header="Referencia" Binding="{Binding referencia_pago}" Width="140">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="FontFamily" Value="Consolas"/>
+                                                <Setter Property="FontSize" Value="10"/>
+                                                <Setter Property="Foreground" Value="{StaticResource TextMuted}"/>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Monto" Binding="{Binding monto, StringFormat=C2}" Width="120">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="FontWeight" Value="Medium"/>
+                                                <Setter Property="HorizontalAlignment" Value="Right"/>
+                                                <Setter Property="Padding" Value="0,0,12,0"/>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTemplateColumn Header="" Width="80">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Button Click="BtnVerDetalleCompra_Click"
+                                                        Tag="{Binding folio_orden}"
+                                                        Height="26" Padding="10,0"
+                                                        Background="{StaticResource BrandLight}"
+                                                        Foreground="{StaticResource Brand}"
+                                                        BorderThickness="0" FontSize="10" FontWeight="Medium"
+                                                        Cursor="Hand">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border Background="{TemplateBinding Background}"
+                                                                    CornerRadius="5" Padding="{TemplateBinding Padding}">
+                                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                            </Border>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                    👁 Ver
+                                                </Button>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Border>
+                    </Grid>
+                </TabItem>
+            </TabControl>
+        </Border>
+
+        <!-- Elemento heredado -->
+        <Border x:Name="border" Visibility="Collapsed"/>
+    </Grid>
+</Window>

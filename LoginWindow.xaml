@@ -1,0 +1,357 @@
+﻿<Window x:Class="SistemaTienda.LoginWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Iniciar Sesión"
+        Height="620"
+        Width="980"
+        MinHeight="580"
+        MinWidth="880"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        ResizeMode="CanMinimize"
+        AllowsTransparency="True"
+        Background="Transparent"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <!-- Animación de entrada suave -->
+    <Window.Triggers>
+        <EventTrigger RoutedEvent="Loaded">
+            <BeginStoryboard>
+                <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="RootBorder"
+                                     Storyboard.TargetProperty="Opacity"
+                                     From="0" To="1" Duration="0:0:0.35"
+                                     EasingFunction="{StaticResource EaseOut}"/>
+                    <DoubleAnimation Storyboard.TargetName="FormContent"
+                                     Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                     From="15" To="0" Duration="0:0:0.5"
+                                     BeginTime="0:0:0.1"
+                                     EasingFunction="{StaticResource EaseOut}"/>
+                    <DoubleAnimation Storyboard.TargetName="FormContent"
+                                     Storyboard.TargetProperty="Opacity"
+                                     From="0" To="1" Duration="0:0:0.4"
+                                     BeginTime="0:0:0.1"
+                                     EasingFunction="{StaticResource EaseOut}"/>
+                </Storyboard>
+            </BeginStoryboard>
+        </EventTrigger>
+    </Window.Triggers>
+
+    <!-- Contenedor raíz con sombra elevada -->
+    <Border x:Name="RootBorder"
+            CornerRadius="16"
+            Background="{StaticResource Surface}"
+            Opacity="0"
+            Margin="20">
+        <Border.Effect>
+            <DropShadowEffect Color="#000000"
+                              BlurRadius="30"
+                              ShadowDepth="0"
+                              Opacity="0.15"/>
+        </Border.Effect>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="420"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- ============================================
+                 COLUMNA IZQUIERDA — Panel hero violeta
+            ============================================= -->
+            <Border Grid.Column="0" CornerRadius="16,0,0,16">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#4F46E5" Offset="0"/>
+                        <GradientStop Color="#3730A3" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+
+                <Grid>
+                    <!-- Formas decorativas sutiles de fondo -->
+                    <Canvas ClipToBounds="True">
+                        <Ellipse Width="400" Height="400"
+                                 Canvas.Left="-150" Canvas.Top="-180"
+                                 Fill="White" Opacity="0.07"/>
+                        <Ellipse Width="280" Height="280"
+                                 Canvas.Right="-120" Canvas.Bottom="-100"
+                                 Fill="White" Opacity="0.06"/>
+                        <Ellipse Width="140" Height="140"
+                                 Canvas.Left="260" Canvas.Top="120"
+                                 Fill="White" Opacity="0.04"/>
+                    </Canvas>
+
+                    <!-- Contenido del panel -->
+                    <Grid Margin="48,50">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Logo + nombre -->
+                        <StackPanel Grid.Row="0" Orientation="Horizontal">
+                            <Border Width="44" Height="44"
+                                    CornerRadius="12"
+                                    Background="#FFFFFF22"
+                                    VerticalAlignment="Center">
+                                <TextBlock Text="🍷"
+                                           FontSize="22"
+                                           FontFamily="Segoe UI Emoji"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel VerticalAlignment="Center" Margin="14,0,0,0">
+                                <TextBlock Text="Licorería"
+                                           FontSize="16"
+                                           FontWeight="Medium"
+                                           Foreground="White"/>
+                                <TextBlock Text="Sistema de Punto de Venta"
+                                           FontSize="11"
+                                           Foreground="#C7CFFE"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- Mensaje central -->
+                        <StackPanel Grid.Row="1" VerticalAlignment="Center">
+                            <TextBlock Text="Bienvenido de vuelta"
+                                       FontSize="32"
+                                       FontWeight="Medium"
+                                       Foreground="White"
+                                       Margin="0,0,0,14"
+                                       TextWrapping="Wrap"/>
+                            <TextBlock Foreground="#C7CFFE"
+                                       FontSize="13"
+                                       TextWrapping="Wrap"
+                                       LineHeight="20">
+                                <Run Text="Gestiona ventas, inventario y proveedores desde un solo lugar."/>
+                                <LineBreak/>
+                                <Run Text="Ingresa con tu cuenta para continuar."/>
+                            </TextBlock>
+
+                            <!-- Lista de features -->
+                            <StackPanel Margin="0,36,0,0">
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Width="28" Height="28"
+                                            CornerRadius="8"
+                                            Background="#FFFFFF22">
+                                        <TextBlock Text="⚡" FontSize="13"
+                                                   FontFamily="Segoe UI Emoji"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"/>
+                                    </Border>
+                                    <TextBlock Grid.Column="1"
+                                               Text="Ventas rápidas con códigos de barras"
+                                               Foreground="White"
+                                               FontSize="12"
+                                               VerticalAlignment="Center"
+                                               Margin="12,0,0,0"/>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Width="28" Height="28"
+                                            CornerRadius="8"
+                                            Background="#FFFFFF22">
+                                        <TextBlock Text="📊" FontSize="13"
+                                                   FontFamily="Segoe UI Emoji"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"/>
+                                    </Border>
+                                    <TextBlock Grid.Column="1"
+                                               Text="Reportes y cortes de caja en tiempo real"
+                                               Foreground="White"
+                                               FontSize="12"
+                                               VerticalAlignment="Center"
+                                               Margin="12,0,0,0"/>
+                                </Grid>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Width="28" Height="28"
+                                            CornerRadius="8"
+                                            Background="#FFFFFF22">
+                                        <TextBlock Text="🔒" FontSize="13"
+                                                   FontFamily="Segoe UI Emoji"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"/>
+                                    </Border>
+                                    <TextBlock Grid.Column="1"
+                                               Text="Control de accesos por rol"
+                                               Foreground="White"
+                                               FontSize="12"
+                                               VerticalAlignment="Center"
+                                               Margin="12,0,0,0"/>
+                                </Grid>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- Footer del panel -->
+                        <TextBlock Grid.Row="2"
+                                   Text="v2.0  ·  © 2026"
+                                   Foreground="#9299E8"
+                                   FontSize="10"/>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- ============================================
+                 COLUMNA DERECHA — Formulario de login
+            ============================================= -->
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Barra superior con botón cerrar -->
+                <Grid Grid.Row="0" Height="44">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Zona draggable -->
+                    <Border Grid.Column="0" Background="Transparent"
+                            MouseLeftButtonDown="DragBar_MouseLeftButtonDown"/>
+
+                    <Button x:Name="btnCerrarVentana"
+                            Grid.Column="1"
+                            Style="{StaticResource IconButton}"
+                            Margin="0,4,8,0"
+                            Click="BtnCerrar_Click"
+                            ToolTip="Cerrar">
+                        <TextBlock Text="✕"
+                                   FontSize="14"
+                                   Foreground="{StaticResource TextSecondary}"
+                                   FontFamily="Segoe UI"/>
+                    </Button>
+                </Grid>
+
+                <!-- Formulario centrado -->
+                <Grid Grid.Row="1" x:Name="FormContent" Opacity="0">
+                    <Grid.RenderTransform>
+                        <TranslateTransform Y="0"/>
+                    </Grid.RenderTransform>
+
+                    <StackPanel VerticalAlignment="Center"
+                                HorizontalAlignment="Center"
+                                Width="340"
+                                Margin="0,0,0,40">
+
+                        <!-- Título -->
+                        <TextBlock Text="Iniciar sesión"
+                                   FontSize="24"
+                                   FontWeight="Medium"
+                                   Foreground="{StaticResource TextPrimary}"
+                                   Margin="0,0,0,6"/>
+                        <TextBlock Text="Usa tus credenciales para continuar"
+                                   FontSize="12"
+                                   Foreground="{StaticResource TextSecondary}"
+                                   Margin="0,0,0,32"/>
+
+                        <!-- Campo usuario -->
+                        <TextBlock Text="Usuario"
+                                   FontSize="12"
+                                   FontWeight="Medium"
+                                   Foreground="{StaticResource TextPrimary}"
+                                   Margin="0,0,0,6"/>
+                        <Grid Margin="0,0,0,18">
+                            <TextBox x:Name="TxtUsuario"
+                                     Style="{StaticResource ModernTextBox}"
+                                     Padding="38,10,12,10"
+                                     KeyDown="TxtUsuario_KeyDown"/>
+                            <TextBlock Text="👤"
+                                       FontFamily="Segoe UI Emoji"
+                                       FontSize="14"
+                                       VerticalAlignment="Center"
+                                       Margin="12,0,0,0"
+                                       IsHitTestVisible="False"
+                                       Opacity="0.55"/>
+                        </Grid>
+
+                        <!-- Campo contraseña -->
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="Contraseña"
+                                       FontSize="12"
+                                       FontWeight="Medium"
+                                       Foreground="{StaticResource TextPrimary}"/>
+                        </Grid>
+                        <Grid Margin="0,0,0,8">
+                            <PasswordBox x:Name="TxtPassword"
+                                         Style="{StaticResource ModernPasswordBox}"
+                                         Padding="38,10,12,10"
+                                         KeyDown="TxtPassword_KeyDown"/>
+                            <TextBlock Text="🔒"
+                                       FontFamily="Segoe UI Emoji"
+                                       FontSize="14"
+                                       VerticalAlignment="Center"
+                                       Margin="12,0,0,0"
+                                       IsHitTestVisible="False"
+                                       Opacity="0.55"/>
+                        </Grid>
+
+                        <!-- Mensaje de error (aparece solo cuando hay error) -->
+                        <Border Background="{StaticResource DangerLight}"
+                                CornerRadius="8"
+                                Padding="12,10"
+                                Margin="0,10,0,0"
+                                Visibility="Collapsed"
+                                x:Name="ErrorBox">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="⚠"
+                                           FontSize="13"
+                                           Foreground="{StaticResource Danger}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,8,0"/>
+                                <TextBlock x:Name="TxtError"
+                                           Grid.Column="1"
+                                           FontSize="11"
+                                           Foreground="#991B1B"
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+
+                        <!-- Botón ingresar -->
+                        <Button Content="Ingresar"
+                                Style="{StaticResource PrimaryButton}"
+                                Height="44"
+                                FontSize="13"
+                                Margin="0,24,0,0"
+                                Click="BtnIngresar_Click"/>
+
+                        <!-- Texto informativo al pie -->
+                        <TextBlock FontSize="11"
+                                   Foreground="{StaticResource TextMuted}"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,20,0,0">
+                            ¿Problemas para ingresar? Contacta al administrador
+                        </TextBlock>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

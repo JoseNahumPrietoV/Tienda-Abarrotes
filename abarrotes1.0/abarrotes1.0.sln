@@ -1,0 +1,25 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.14.36603.0 d17.14
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{54435603-DBB4-11D2-8724-00A0C9A8B90C}") = "abarrotes1.0", "abarrotes1.0.vdproj", "{7EAF880B-BBDB-801F-D022-5C4F17D2B350}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Default = Debug|Default
+		Release|Default = Release|Default
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{7EAF880B-BBDB-801F-D022-5C4F17D2B350}.Debug|Default.ActiveCfg = Debug
+		{7EAF880B-BBDB-801F-D022-5C4F17D2B350}.Debug|Default.Build.0 = Debug
+		{7EAF880B-BBDB-801F-D022-5C4F17D2B350}.Release|Default.ActiveCfg = Release
+		{7EAF880B-BBDB-801F-D022-5C4F17D2B350}.Release|Default.Build.0 = Release
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {6BBCC88A-8647-4E92-8B96-88F769B08C0A}
+	EndGlobalSection
+EndGlobal

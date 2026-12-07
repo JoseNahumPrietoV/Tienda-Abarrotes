@@ -1,0 +1,641 @@
+﻿<Window x:Class="SistemaTienda.CorteCajaWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Corte de caja — Licorería"
+        Height="768"
+        Width="1200"
+        MinHeight="680"
+        MinWidth="1050"
+        WindowState="Maximized"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource AppBackground}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <Window.Resources>
+        <Style x:Key="CleanDataGrid" TargetType="DataGrid">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="GridLinesVisibility" Value="None"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="RowBackground" Value="Transparent"/>
+            <Setter Property="AlternatingRowBackground" Value="#FAFBFC"/>
+            <Setter Property="RowHeight" Value="34"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+
+        <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="#F9FAFB"/>
+            <Setter Property="Foreground" Value="#6B7280"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="BorderBrush" Value="#E5E7EB"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+        </Style>
+
+        <Style TargetType="DataGridCell">
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridCell">
+                        <Border Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Estilo para filas de resumen (clave + valor) -->
+        <Style x:Key="SummaryLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="SummaryValue" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+        </Style>
+    </Window.Resources>
+
+    <Window.Triggers>
+        <EventTrigger RoutedEvent="Loaded">
+            <BeginStoryboard>
+                <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="MainGrid"
+                                     Storyboard.TargetProperty="Opacity"
+                                     From="0" To="1" Duration="0:0:0.3"
+                                     EasingFunction="{StaticResource EaseOut}"/>
+                </Storyboard>
+            </BeginStoryboard>
+        </EventTrigger>
+    </Window.Triggers>
+
+    <Grid x:Name="MainGrid" Opacity="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- ================================
+             TOPBAR
+        ================================= -->
+        <Border Grid.Row="0"
+                Background="{StaticResource Surface}"
+                BorderBrush="{StaticResource BorderSoft}"
+                BorderThickness="0,0,0,1"
+                Height="62">
+            <Grid Margin="24,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Button x:Name="btnCerrar"
+                        Grid.Column="0"
+                        Style="{StaticResource IconButton}"
+                        Click="BtnCerrar_Click"
+                        ToolTip="Volver"
+                        VerticalAlignment="Center">
+                    <TextBlock Text="←" FontSize="18"
+                               Foreground="{StaticResource TextPrimary}"/>
+                </Button>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal"
+                            VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Border Width="32" Height="32" CornerRadius="8"
+                            Background="#ECFDF5">
+                        <TextBlock Text="💵" FontSize="14"
+                                   FontFamily="Segoe UI Emoji"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
+                        <TextBlock Text="Corte de caja"
+                                   FontSize="14"
+                                   FontWeight="Medium"
+                                   Foreground="{StaticResource TextPrimary}"/>
+                        <TextBlock x:Name="txtInfoCajero"
+                                   Text="Cajero · Turno"
+                                   FontSize="10"
+                                   Foreground="{StaticResource TextSecondary}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ================================
+             CONTENIDO EN 2 COLUMNAS
+        ================================= -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <Grid Margin="24,20,24,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="380"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- ============ COLUMNA IZQUIERDA ============ -->
+                <StackPanel Grid.Column="0" Margin="0,0,12,0">
+
+                    <!-- RESUMEN DE VENTAS POR MÉTODO -->
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Ventas del turno"
+                                               FontSize="13"
+                                               FontWeight="Medium"
+                                               Foreground="{StaticResource TextPrimary}"/>
+                                    <TextBlock Text="Desglose por método de pago"
+                                               FontSize="11"
+                                               Foreground="{StaticResource TextSecondary}"
+                                               Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock x:Name="txtVentasTotalesCant"
+                                               Text="0 ventas"
+                                               FontSize="11"
+                                               Foreground="{StaticResource TextSecondary}"
+                                               HorizontalAlignment="Right"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Grid de 4 cards -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Efectivo -->
+                                <Border Grid.Column="0"
+                                        Background="{StaticResource SurfaceAlt}"
+                                        CornerRadius="10"
+                                        Padding="14,12"
+                                        Margin="0,0,6,0">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <Border Width="24" Height="24" CornerRadius="6"
+                                                    Background="#ECFDF5">
+                                                <TextBlock Text="💵" FontSize="12"
+                                                           FontFamily="Segoe UI Emoji"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"/>
+                                            </Border>
+                                            <TextBlock Text="Efectivo"
+                                                       FontSize="10"
+                                                       FontWeight="Medium"
+                                                       Foreground="{StaticResource TextSecondary}"
+                                                       VerticalAlignment="Center"
+                                                       Margin="8,0,0,0"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="txtVentasEfectivo"
+                                                   Text="$0.00"
+                                                   FontSize="16"
+                                                   FontWeight="Medium"
+                                                   Foreground="{StaticResource TextPrimary}"/>
+                                        <TextBlock x:Name="txtVentasEfectivoCant"
+                                                   Text="0 ventas"
+                                                   FontSize="10"
+                                                   Foreground="{StaticResource TextMuted}"
+                                                   Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Tarjeta -->
+                                <Border Grid.Column="1"
+                                        Background="{StaticResource SurfaceAlt}"
+                                        CornerRadius="10"
+                                        Padding="14,12"
+                                        Margin="6,0,6,0">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <Border Width="24" Height="24" CornerRadius="6"
+                                                    Background="#EEF2FF">
+                                                <TextBlock Text="💳" FontSize="12"
+                                                           FontFamily="Segoe UI Emoji"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"/>
+                                            </Border>
+                                            <TextBlock Text="Tarjetas"
+                                                       FontSize="10"
+                                                       FontWeight="Medium"
+                                                       Foreground="{StaticResource TextSecondary}"
+                                                       VerticalAlignment="Center"
+                                                       Margin="8,0,0,0"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="txtVentasTarjeta"
+                                                   Text="$0.00"
+                                                   FontSize="16"
+                                                   FontWeight="Medium"
+                                                   Foreground="{StaticResource TextPrimary}"/>
+                                        <TextBlock x:Name="txtVentasTarjetaCant"
+                                                   Text="0 ventas"
+                                                   FontSize="10"
+                                                   Foreground="{StaticResource TextMuted}"
+                                                   Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Transferencia -->
+                                <Border Grid.Column="2"
+                                        Background="{StaticResource SurfaceAlt}"
+                                        CornerRadius="10"
+                                        Padding="14,12"
+                                        Margin="6,0,6,0">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <Border Width="24" Height="24" CornerRadius="6"
+                                                    Background="#F3E8FF">
+                                                <TextBlock Text="🏦" FontSize="12"
+                                                           FontFamily="Segoe UI Emoji"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"/>
+                                            </Border>
+                                            <TextBlock Text="Transfer."
+                                                       FontSize="10"
+                                                       FontWeight="Medium"
+                                                       Foreground="{StaticResource TextSecondary}"
+                                                       VerticalAlignment="Center"
+                                                       Margin="8,0,0,0"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="txtVentasTransferencia"
+                                                   Text="$0.00"
+                                                   FontSize="16"
+                                                   FontWeight="Medium"
+                                                   Foreground="{StaticResource TextPrimary}"/>
+                                        <TextBlock x:Name="txtVentasTransferenciaCant"
+                                                   Text="0 ventas"
+                                                   FontSize="10"
+                                                   Foreground="{StaticResource TextMuted}"
+                                                   Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Total -->
+                                <Border Grid.Column="3"
+                                        Background="{StaticResource BrandLight}"
+                                        CornerRadius="10"
+                                        Padding="14,12"
+                                        Margin="6,0,0,0">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <Border Width="24" Height="24" CornerRadius="6"
+                                                    Background="#C7CFFE">
+                                                <TextBlock Text="Σ" FontSize="13"
+                                                           FontWeight="Medium"
+                                                           Foreground="#3730A3"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"/>
+                                            </Border>
+                                            <TextBlock Text="Total"
+                                                       FontSize="10"
+                                                       FontWeight="Medium"
+                                                       Foreground="#3730A3"
+                                                       VerticalAlignment="Center"
+                                                       Margin="8,0,0,0"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="txtTotalGeneral"
+                                                   Text="$0.00"
+                                                   FontSize="16"
+                                                   FontWeight="Medium"
+                                                   Foreground="#3730A3"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- DEVOLUCIONES (si aplican) -->
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                <Border Width="28" Height="28" CornerRadius="6"
+                                        Background="#FEE2E2" Margin="0,0,10,0">
+                                    <TextBlock Text="↩" FontSize="13"
+                                               Foreground="{StaticResource Danger}"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Devoluciones del turno"
+                                               FontSize="13"
+                                               FontWeight="Medium"
+                                               Foreground="{StaticResource TextPrimary}"/>
+                                    <TextBlock Text="Se descuentan del monto esperado"
+                                               FontSize="10"
+                                               Foreground="{StaticResource TextSecondary}"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Efectivo"
+                                               FontSize="10"
+                                               Foreground="{StaticResource TextSecondary}"/>
+                                    <TextBlock x:Name="txtDevolucionesEfectivo"
+                                               Text="$0.00"
+                                               FontSize="13"
+                                               FontWeight="Medium"
+                                               Foreground="{StaticResource Danger}"
+                                               Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="Tarjetas"
+                                               FontSize="10"
+                                               Foreground="{StaticResource TextSecondary}"/>
+                                    <TextBlock x:Name="txtDevolucionesTarjeta"
+                                               Text="$0.00"
+                                               FontSize="13"
+                                               FontWeight="Medium"
+                                               Foreground="{StaticResource Danger}"
+                                               Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Transferencia"
+                                               FontSize="10"
+                                               Foreground="{StaticResource TextSecondary}"/>
+                                    <TextBlock x:Name="txtDevolucionesTransferencia"
+                                               Text="$0.00"
+                                               FontSize="13"
+                                               FontWeight="Medium"
+                                               Foreground="{StaticResource Danger}"
+                                               Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="3">
+                                    <TextBlock Text="Total devuelto"
+                                               FontSize="10"
+                                               Foreground="{StaticResource TextSecondary}"/>
+                                    <TextBlock x:Name="txtDevoluciones"
+                                               Text="$0.00"
+                                               FontSize="13"
+                                               FontWeight="Medium"
+                                               Foreground="{StaticResource Danger}"
+                                               Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- DETALLE DE VENTAS -->
+                    <Border Style="{StaticResource Card}" Padding="0" Margin="0,0,0,16">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="200"/>
+                            </Grid.RowDefinitions>
+                            <StackPanel Grid.Row="0" Margin="20,16,20,10">
+                                <TextBlock Text="Detalle de ventas"
+                                           FontSize="13"
+                                           FontWeight="Medium"
+                                           Foreground="{StaticResource TextPrimary}"/>
+                                <TextBlock Text="Lista completa del turno"
+                                           FontSize="11"
+                                           Foreground="{StaticResource TextSecondary}"
+                                           Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <DataGrid x:Name="dgVentas"
+                                      Grid.Row="1"
+                                      Style="{StaticResource CleanDataGrid}"
+                                      Margin="12,0,12,12">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Folio" Binding="{Binding folio_venta}" Width="80"/>
+                                    <DataGridTextColumn Header="Hora" Binding="{Binding hora}" Width="70"/>
+                                    <DataGridTextColumn Header="Método" Binding="{Binding metodo_pago}" Width="140"/>
+                                    <DataGridTextColumn Header="Total" Binding="{Binding total, StringFormat=C2}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+
+                    <!-- DETALLE DE DEVOLUCIONES -->
+                    <Border Style="{StaticResource Card}" Padding="0">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="160"/>
+                            </Grid.RowDefinitions>
+                            <StackPanel Grid.Row="0" Margin="20,16,20,10">
+                                <TextBlock Text="Detalle de devoluciones"
+                                           FontSize="13"
+                                           FontWeight="Medium"
+                                           Foreground="{StaticResource TextPrimary}"/>
+                                <TextBlock Text="Movimientos que salen de caja"
+                                           FontSize="11"
+                                           Foreground="{StaticResource TextSecondary}"
+                                           Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <DataGrid x:Name="dgDevoluciones"
+                                      Grid.Row="1"
+                                      Style="{StaticResource CleanDataGrid}"
+                                      Margin="12,0,12,12">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Folio" Binding="{Binding folio_devolucion}" Width="120"/>
+                                    <DataGridTextColumn Header="Hora" Binding="{Binding hora}" Width="70"/>
+                                    <DataGridTextColumn Header="Método" Binding="{Binding metodo_devolucion}" Width="140"/>
+                                    <DataGridTextColumn Header="Monto" Binding="{Binding monto_devuelto, StringFormat=C2}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- ============ COLUMNA DERECHA ============ -->
+                <StackPanel Grid.Column="1" Margin="12,0,0,20">
+
+                    <!-- FONDO INICIAL Y CONTEO DE EFECTIVO -->
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                        <StackPanel>
+                            <TextBlock Text="Conteo físico"
+                                       FontSize="13"
+                                       FontWeight="Medium"
+                                       Foreground="{StaticResource TextPrimary}"/>
+                            <TextBlock Text="Ingresa lo que hay en la caja"
+                                       FontSize="11"
+                                       Foreground="{StaticResource TextSecondary}"
+                                       Margin="0,2,0,14"/>
+
+                            <!-- Fondo inicial -->
+                            <TextBlock Text="Fondo inicial"
+                                       FontSize="11"
+                                       FontWeight="Medium"
+                                       Foreground="{StaticResource TextPrimary}"
+                                       Margin="0,0,0,6"/>
+                            <Border Background="{StaticResource SurfaceAlt}"
+                                    CornerRadius="8"
+                                    Height="40"
+                                    Margin="0,0,0,12">
+                                <TextBlock x:Name="txtFondoInicial"
+                                           Text="$500.00"
+                                           FontSize="13"
+                                           FontWeight="Medium"
+                                           Foreground="{StaticResource TextPrimary}"
+                                           VerticalAlignment="Center"
+                                           Margin="12,0"/>
+                            </Border>
+
+                            <!-- Efectivo físico contado -->
+                            <TextBlock Text="Efectivo real en caja"
+                                       FontSize="11"
+                                       FontWeight="Medium"
+                                       Foreground="{StaticResource TextPrimary}"
+                                       Margin="0,0,0,6"/>
+                            <TextBox x:Name="txtEfectivoReal"
+                                     Style="{StaticResource ModernTextBox}"
+                                     Height="42"
+                                     FontSize="16"
+                                     FontWeight="Medium"
+                                     Text="0.00"
+                                     TextChanged="TxtEfectivoReal_TextChanged"/>
+
+                            <!-- Monto esperado -->
+                            <Grid Margin="0,14,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="Monto esperado"
+                                           Style="{StaticResource SummaryLabel}"/>
+                                <TextBlock Grid.Column="1"
+                                           x:Name="txtMontoEsperado"
+                                           Text="$0.00"
+                                           Style="{StaticResource SummaryValue}"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- DIFERENCIA -->
+                    <Border x:Name="borderDiferencia"
+                            Background="#ECFDF5"
+                            CornerRadius="12"
+                            Padding="20"
+                            Margin="0,0,0,16">
+                        <StackPanel>
+                            <TextBlock Text="Diferencia"
+                                       FontSize="11"
+                                       FontWeight="Medium"
+                                       Foreground="{StaticResource TextSecondary}"
+                                       Margin="0,0,0,6"/>
+                            <TextBlock x:Name="txtDiferencia"
+                                       Text="$0.00"
+                                       FontSize="28"
+                                       FontWeight="Medium"
+                                       Foreground="{StaticResource TextPrimary}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- JUSTIFICACIÓN (solo si hay diferencia) -->
+                    <StackPanel x:Name="pnlJustificacion"
+                                Visibility="Collapsed"
+                                Margin="0,0,0,16">
+                        <TextBlock Text="Justificación de la diferencia"
+                                   FontSize="11"
+                                   FontWeight="Medium"
+                                   Foreground="{StaticResource TextPrimary}"
+                                   Margin="0,0,0,6"/>
+                        <TextBox x:Name="txtJustificacion"
+                                 Style="{StaticResource ModernTextBox}"
+                                 MinHeight="80"
+                                 MaxHeight="120"
+                                 FontSize="12"
+                                 TextWrapping="Wrap"
+                                 AcceptsReturn="True"
+                                 VerticalContentAlignment="Top"
+                                 VerticalScrollBarVisibility="Auto"/>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+
+        <!-- ================================
+             FOOTER con botones de acción
+        ================================= -->
+        <Border Grid.Row="2"
+                Background="{StaticResource Surface}"
+                BorderBrush="{StaticResource BorderSoft}"
+                BorderThickness="0,1,0,0"
+                Padding="24,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0"
+                           Text="Revisa todos los datos antes de guardar el corte"
+                           FontSize="11"
+                           Foreground="{StaticResource TextSecondary}"
+                           VerticalAlignment="Center"/>
+
+                <Button x:Name="btnImprimirCorte"
+                        Grid.Column="1"
+                        Style="{StaticResource SecondaryButton}"
+                        Padding="16,10"
+                        Margin="0,0,8,0"
+                        Click="BtnImprimirCorte_Click">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="🖨" FontSize="12"
+                                   FontFamily="Segoe UI Emoji"
+                                   Margin="0,0,6,0"/>
+                        <TextBlock Text="Imprimir" FontSize="12"/>
+                    </StackPanel>
+                </Button>
+
+                <Button x:Name="btnExportarExcel"
+                        Grid.Column="2"
+                        Style="{StaticResource SecondaryButton}"
+                        Padding="16,10"
+                        Margin="0,0,8,0"
+                        Click="BtnExportarExcel_Click">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="📊" FontSize="12"
+                                   FontFamily="Segoe UI Emoji"
+                                   Margin="0,0,6,0"/>
+                        <TextBlock Text="Exportar Excel" FontSize="12"/>
+                    </StackPanel>
+                </Button>
+
+                <Button x:Name="btnGuardarCorte"
+                        Grid.Column="3"
+                        Style="{StaticResource PrimaryButton}"
+                        Padding="22,10"
+                        Click="BtnGuardarCorte_Click">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="✓" FontSize="13" Margin="0,0,6,0"/>
+                        <TextBlock Text="Guardar corte" FontSize="12" FontWeight="Medium"/>
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

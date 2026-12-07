@@ -1,0 +1,387 @@
+﻿<Window x:Class="SistemaTienda.MermaWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Mermas — Licorería"
+        Height="780" Width="1200"
+        MinHeight="680" MinWidth="1000"
+        WindowState="Maximized"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource AppBackground}"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+
+    <Window.Resources>
+        <Style x:Key="CleanDataGrid" TargetType="DataGrid">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="GridLinesVisibility" Value="None"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="SelectionMode" Value="Single"/>
+            <Setter Property="RowBackground" Value="Transparent"/>
+            <Setter Property="AlternatingRowBackground" Value="#FAFBFC"/>
+            <Setter Property="RowHeight" Value="38"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+        <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="#F9FAFB"/>
+            <Setter Property="Foreground" Value="#6B7280"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="BorderBrush" Value="#E5E7EB"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+        </Style>
+        <Style TargetType="DataGridCell">
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridCell">
+                        <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="#EEF2FF"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="FormLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+        </Style>
+    </Window.Resources>
+
+    <Window.Triggers>
+        <EventTrigger RoutedEvent="Loaded">
+            <BeginStoryboard>
+                <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="MainGrid"
+                                     Storyboard.TargetProperty="Opacity"
+                                     From="0" To="1" Duration="0:0:0.3"
+                                     EasingFunction="{StaticResource EaseOut}"/>
+                </Storyboard>
+            </BeginStoryboard>
+        </EventTrigger>
+    </Window.Triggers>
+
+    <Grid x:Name="MainGrid" Opacity="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- TOPBAR -->
+        <Border Grid.Row="0" Background="{StaticResource Surface}"
+                BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,0,0,1" Height="62">
+            <Grid Margin="24,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="32" Height="32" CornerRadius="8" Background="#FEF3C7">
+                        <TextBlock Text="⚠️" FontSize="14" FontFamily="Segoe UI Emoji"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
+                        <TextBlock Text="Registro de mermas" FontSize="14" FontWeight="Medium"
+                                   Foreground="{StaticResource TextPrimary}"/>
+                        <TextBlock x:Name="txtInfoMerma"
+                                   Text="Registra producto dañado, caducado o perdido"
+                                   FontSize="10" Foreground="{StaticResource TextSecondary}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- CONTENIDO 2 columnas -->
+        <Grid Grid.Row="1" Margin="24,16,24,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="420"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- ===== Columna izquierda: lista de productos ===== -->
+            <Border Grid.Column="0" Style="{StaticResource Card}" Padding="0" Margin="0,0,12,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Margin="20,18,20,10">
+                        <TextBlock Text="Selecciona el producto" FontSize="13" FontWeight="Medium"
+                                   Foreground="{StaticResource TextPrimary}"/>
+                        <TextBlock Text="Busca y haz click en el producto que tuvo merma"
+                                   FontSize="11" Foreground="{StaticResource TextSecondary}"
+                                   Margin="0,2,0,0"/>
+                    </StackPanel>
+
+                    <!-- Búsqueda -->
+                    <Grid Grid.Row="1" Margin="20,0,20,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Background="{StaticResource SurfaceAlt}"
+                                CornerRadius="8" Height="38">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="🔍" FontSize="12"
+                                           Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.5"/>
+                                <TextBox x:Name="txtBuscarProducto" Grid.Column="1"
+                                         Background="Transparent" BorderThickness="0"
+                                         FontSize="12" Padding="8,0,12,0"
+                                         VerticalContentAlignment="Center"
+                                         TextChanged="TxtBuscarProducto_TextChanged"/>
+                            </Grid>
+                        </Border>
+
+                        <Button x:Name="btnBuscarProducto" Grid.Column="1"
+                                Style="{StaticResource SecondaryButton}"
+                                Padding="14,8" Margin="8,0,0,0"
+                                Click="BtnBuscarProducto_Click">
+                            <TextBlock Text="Buscar" FontSize="12"/>
+                        </Button>
+                    </Grid>
+
+                    <!-- DataGrid productos -->
+                    <DataGrid x:Name="dgProductos" Grid.Row="2"
+                              Style="{StaticResource CleanDataGrid}"
+                              Margin="12,0,12,12"
+                              SelectionChanged="DgProductos_SelectionChanged">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Código" Binding="{Binding codigo_barras}" Width="130"/>
+                            <DataGridTextColumn Header="Producto" Binding="{Binding nombre}" Width="*"/>
+                            <DataGridTextColumn Header="Precio" Binding="{Binding precio_venta, StringFormat=C2}" Width="90">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="Padding" Value="0,0,10,0"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Stock" Binding="{Binding stock_actual}" Width="70">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Center"/>
+                                        <Setter Property="FontWeight" Value="Medium"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTemplateColumn Header="" Width="90">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Click="BtnSeleccionarProducto_Click"
+                                                Tag="{Binding codigo_barras}"
+                                                Height="26" Padding="10,0"
+                                                Background="{StaticResource Brand}"
+                                                Foreground="White"
+                                                BorderThickness="0" FontSize="10" FontWeight="Medium"
+                                                Cursor="Hand" Margin="4,0">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="{TemplateBinding Background}"
+                                                            CornerRadius="5" Padding="{TemplateBinding Padding}">
+                                                        <ContentPresenter HorizontalAlignment="Center"
+                                                                          VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                            ✓ Elegir
+                                        </Button>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </Border>
+
+            <!-- ===== Columna derecha: formulario ===== -->
+            <Border Grid.Column="1" Style="{StaticResource Card}" Margin="12,0,0,0">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Text="Detalles de la merma" FontSize="13" FontWeight="Medium"
+                                   Foreground="{StaticResource TextPrimary}" Margin="0,0,0,4"/>
+                        <TextBlock Text="Completa los datos para registrar"
+                                   FontSize="11" Foreground="{StaticResource TextSecondary}"
+                                   Margin="0,0,0,18"/>
+
+                        <!-- Producto seleccionado -->
+                        <Border Background="{StaticResource SurfaceAlt}"
+                                CornerRadius="10" Padding="14,12" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="PRODUCTO SELECCIONADO"
+                                           FontSize="9" FontWeight="Medium"
+                                           Foreground="{StaticResource TextMuted}"
+                                           Margin="0,0,0,6"/>
+                                <TextBlock x:Name="txtProductoSeleccionado"
+                                           Text="Ningún producto seleccionado"
+                                           FontSize="13" FontWeight="Medium"
+                                           Foreground="{StaticResource TextPrimary}"
+                                           TextWrapping="Wrap"/>
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Código" FontSize="10"
+                                                   Foreground="{StaticResource TextMuted}"/>
+                                        <TextBlock x:Name="txtCodigoSeleccionado" Text="-"
+                                                   FontSize="11" FontFamily="Consolas"
+                                                   Foreground="{StaticResource TextSecondary}"
+                                                   Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="Stock disponible" FontSize="10"
+                                                   Foreground="{StaticResource TextMuted}"/>
+                                        <TextBlock x:Name="txtStockDisponible" Text="-"
+                                                   FontSize="11" FontWeight="Medium"
+                                                   Foreground="{StaticResource TextPrimary}"
+                                                   Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Tipo de merma -->
+                        <TextBlock Text="Tipo de merma *" Style="{StaticResource FormLabel}"/>
+                        <ComboBox x:Name="cmbTipoMerma" Height="38" FontSize="12"
+                                  Padding="10,0" VerticalContentAlignment="Center"
+                                  Margin="0,0,0,14">
+                            <ComboBoxItem Content="🔨 Daño físico" Tag="Daño"/>
+                            <ComboBoxItem Content="📅 Caducidad" Tag="Caducidad"/>
+                            <ComboBoxItem Content="🦠 Producto en mal estado" Tag="Mal estado"/>
+                            <ComboBoxItem Content="📋 Error de conteo" Tag="Error conteo"/>
+                            <ComboBoxItem Content="🚨 Robo" Tag="Robo"/>
+                            <ComboBoxItem Content="❓ Otro" Tag="Otro"/>
+                        </ComboBox>
+
+                        <!-- Cantidad y lote en grid -->
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="14"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Cantidad *" Style="{StaticResource FormLabel}"/>
+                                <TextBox x:Name="txtCantidad"
+                                         Style="{StaticResource ModernTextBox}"
+                                         Height="38" FontSize="13" FontWeight="Medium"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Lote (opcional)" Style="{StaticResource FormLabel}"/>
+                                <TextBox x:Name="txtLote"
+                                         Style="{StaticResource ModernTextBox}"
+                                         Height="38" FontSize="12"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Descripción -->
+                        <TextBlock Text="Motivo / descripción *" Style="{StaticResource FormLabel}"/>
+                        <TextBox x:Name="txtDescripcion"
+                                 Style="{StaticResource ModernTextBox}"
+                                 MinHeight="80" MaxHeight="120"
+                                 FontSize="12"
+                                 TextWrapping="Wrap"
+                                 AcceptsReturn="True"
+                                 VerticalContentAlignment="Top"
+                                 VerticalScrollBarVisibility="Auto"
+                                 Margin="0,0,0,14"/>
+
+                        <!-- Valor de pérdida -->
+                        <Border Background="#FEE2E2" CornerRadius="10" Padding="14,12" Margin="0,0,0,14">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="VALOR DE LA PÉRDIDA"
+                                               FontSize="10" FontWeight="Medium"
+                                               Foreground="#991B1B"/>
+                                    <TextBlock Text="Cantidad × precio venta"
+                                               FontSize="10" Foreground="#991B1B"
+                                               Opacity="0.8" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" x:Name="txtValorPerdida"
+                                           Text="$0.00" FontSize="20" FontWeight="Medium"
+                                           Foreground="{StaticResource Danger}"
+                                           VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+
+                        <!-- Estado de autorización -->
+                        <Border Background="{StaticResource SurfaceAlt}"
+                                CornerRadius="8" Padding="12,10" Margin="0,0,0,4">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="🔒" FontSize="13" FontFamily="Segoe UI Emoji"
+                                           VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock x:Name="txtEstadoAutorizacion"
+                                           Text="Pendiente de autorización del encargado"
+                                           FontSize="11"
+                                           Foreground="{StaticResource TextSecondary}"
+                                           VerticalAlignment="Center"
+                                           TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <!-- FOOTER con botones -->
+        <Border Grid.Row="2" Background="{StaticResource Surface}"
+                BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,1,0,0"
+                Padding="24,14" Margin="0,16,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0"
+                           Text="La merma requerirá autorización del encargado"
+                           FontSize="11" Foreground="{StaticResource TextMuted}"
+                           VerticalAlignment="Center"/>
+
+                <Button x:Name="btnCancelar" Grid.Column="1"
+                        Style="{StaticResource SecondaryButton}"
+                        Padding="22,10" Margin="0,0,8,0"
+                        Click="BtnCancelar_Click">
+                    <TextBlock Text="Cancelar" FontSize="12"/>
+                </Button>
+
+                <Button x:Name="btnRegistrarMerma" Grid.Column="2"
+                        Style="{StaticResource PrimaryButton}"
+                        Padding="26,10"
+                        Click="BtnRegistrarMerma_Click">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="✓" FontSize="13" Margin="0,0,8,0"/>
+                        <TextBlock Text="Registrar merma" FontSize="12" FontWeight="Medium"/>
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </Border>
+
+        <Border x:Name="border" Visibility="Collapsed"/>
+    </Grid>
+</Window>

@@ -1,0 +1,146 @@
+﻿<Window x:Class="SistemaTienda.ProveedorFormWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Proveedor"
+        Height="750"
+        Width="620"
+        MinHeight="650"
+        MinWidth="550"
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="None"
+        ResizeMode="CanMinimize"
+        AllowsTransparency="True"
+        Background="Transparent"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <Window.Resources>
+        <Style x:Key="FormLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Foreground" Value="#111827"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+        </Style>
+    </Window.Resources>
+
+    <Border x:Name="RootBorder"
+            Background="{StaticResource Surface}"
+            CornerRadius="14"
+            Margin="20">
+        <Border.Effect>
+            <DropShadowEffect Color="Black" BlurRadius="30" ShadowDepth="0" Opacity="0.15"/>
+        </Border.Effect>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- HEADER -->
+            <Border Grid.Row="0" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,0,0,1"
+                    Padding="24,16" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Width="36" Height="36" CornerRadius="10"
+                            Background="{StaticResource BrandLight}">
+                        <TextBlock Text="🚚" FontSize="16" FontFamily="Segoe UI Emoji"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
+                        <TextBlock x:Name="TituloVentana" Text="Nuevo proveedor"
+                                   FontSize="14" FontWeight="Medium" Foreground="{StaticResource TextPrimary}"/>
+                        <TextBlock Text="Completa los datos del proveedor"
+                                   FontSize="10" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0"/>
+                    </StackPanel>
+
+                    <Button Grid.Column="2" Style="{StaticResource IconButton}"
+                            Click="BtnCancelar_Click" ToolTip="Cerrar">
+                        <TextBlock Text="✕" FontSize="13" Foreground="{StaticResource TextSecondary}"/>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- CONTENIDO SCROLLABLE -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="24,20,24,20">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource FormLabel}">Nombre comercial *</TextBlock>
+                    <TextBox x:Name="TxtNombreComercial" Style="{StaticResource ModernTextBox}" Height="38" Margin="0,0,0,14"/>
+
+                    <TextBlock Style="{StaticResource FormLabel}">RFC *</TextBlock>
+                    <TextBox x:Name="TxtRfc" Style="{StaticResource ModernTextBox}" Height="38" Margin="0,0,0,14"/>
+
+                    <TextBlock Style="{StaticResource FormLabel}">Teléfono</TextBlock>
+                    <TextBox x:Name="TxtTelefono" Style="{StaticResource ModernTextBox}" Height="38" Margin="0,0,0,14"/>
+
+                    <TextBlock Style="{StaticResource FormLabel}">Email</TextBlock>
+                    <TextBox x:Name="TxtEmail" Style="{StaticResource ModernTextBox}" Height="38" Margin="0,0,0,14"/>
+
+                    <TextBlock Style="{StaticResource FormLabel}">Dirección</TextBlock>
+                    <TextBox x:Name="TxtDireccion" Style="{StaticResource ModernTextBox}" Height="38" Margin="0,0,0,14"/>
+
+                    <TextBlock Style="{StaticResource FormLabel}">Ciudad</TextBlock>
+                    <TextBox x:Name="TxtCiudad" Style="{StaticResource ModernTextBox}" Height="38" Margin="0,0,0,14"/>
+
+                    <TextBlock Style="{StaticResource FormLabel}">Estado</TextBlock>
+                    <TextBox x:Name="TxtEstado" Style="{StaticResource ModernTextBox}" Height="38" Margin="0,0,0,14"/>
+
+                    <TextBlock Style="{StaticResource FormLabel}">Código Postal</TextBlock>
+                    <TextBox x:Name="TxtCp" Style="{StaticResource ModernTextBox}" Height="38" Margin="0,0,0,14"/>
+
+                    <TextBlock Style="{StaticResource FormLabel}">Categorías que surte</TextBlock>
+                    <ComboBox x:Name="CmbCategorias" Height="38" FontSize="12" Padding="10,0"
+                              VerticalContentAlignment="Center" Margin="0,0,0,14"/>
+
+                    <TextBlock Style="{StaticResource FormLabel}">Formas de pago</TextBlock>
+                    <StackPanel Margin="0,0,0,14">
+                        <CheckBox x:Name="ChkEfectivo" Content="Efectivo" Margin="0,5,0,5"/>
+                        <CheckBox x:Name="ChkCredito" Content="Crédito" Margin="0,5,0,5"/>
+                        <CheckBox x:Name="ChkTarjeta" Content="Tarjeta" Margin="0,5,0,5"/>
+                    </StackPanel>
+
+                    <TextBlock Style="{StaticResource FormLabel}">Estado</TextBlock>
+                    <ComboBox x:Name="CmbEstado" Height="38" FontSize="12" Padding="10,0"
+                              VerticalContentAlignment="Center" Margin="0,0,0,14">
+                        <ComboBoxItem Content="Activo" IsSelected="True"/>
+                        <ComboBoxItem Content="Inactivo"/>
+                    </ComboBox>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- FOOTER -->
+            <Border Grid.Row="2" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,1,0,0" Padding="24,16">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" Text="Los campos con * son obligatorios"
+                               FontSize="11" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
+
+                    <Button x:Name="btnCancelar" Grid.Column="1" Style="{StaticResource SecondaryButton}"
+                            Padding="22,10" Margin="0,0,8,0" Click="BtnCancelar_Click">
+                        <TextBlock Text="Cancelar" FontSize="12"/>
+                    </Button>
+
+                    <Button x:Name="btnGuardar" Grid.Column="2" Style="{StaticResource PrimaryButton}"
+                            Padding="28,10" Click="BtnGuardar_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="✓" FontSize="13" Margin="0,0,6,0"/>
+                            <TextBlock Text="Guardar" FontSize="12" FontWeight="Medium"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

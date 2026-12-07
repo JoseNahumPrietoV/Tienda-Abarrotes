@@ -1,0 +1,591 @@
+﻿<Window x:Class="SistemaTienda.CuentasWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Cuentas por pagar — Licorería"
+        Height="780"
+        Width="1300"
+        MinHeight="680"
+        MinWidth="1100"
+        WindowState="Maximized"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource AppBackground}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <Window.Resources>
+        <Style x:Key="CleanDataGrid" TargetType="DataGrid">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="GridLinesVisibility" Value="None"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="RowBackground" Value="Transparent"/>
+            <Setter Property="AlternatingRowBackground" Value="#FAFBFC"/>
+            <Setter Property="RowHeight" Value="40"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+
+        <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="#F9FAFB"/>
+            <Setter Property="Foreground" Value="#6B7280"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="BorderBrush" Value="#E5E7EB"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+        </Style>
+
+        <Style TargetType="DataGridCell">
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridCell">
+                        <Border Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="#EEF2FF"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- TabItem moderno -->
+        <Style x:Key="ModernTabItem" TargetType="TabItem">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="20,10"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="border"
+                                Background="Transparent"
+                                BorderBrush="Transparent"
+                                BorderThickness="0,0,0,2"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter ContentSource="Header"
+                                              VerticalAlignment="Center"
+                                              HorizontalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="border" Property="BorderBrush" Value="{StaticResource Brand}"/>
+                                <Setter Property="Foreground" Value="{StaticResource Brand}"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Window.Triggers>
+        <EventTrigger RoutedEvent="Loaded">
+            <BeginStoryboard>
+                <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="MainGrid"
+                                     Storyboard.TargetProperty="Opacity"
+                                     From="0" To="1" Duration="0:0:0.3"
+                                     EasingFunction="{StaticResource EaseOut}"/>
+                </Storyboard>
+            </BeginStoryboard>
+        </EventTrigger>
+    </Window.Triggers>
+
+    <Grid x:Name="MainGrid" Opacity="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- TOPBAR -->
+        <Border Grid.Row="0"
+                Background="{StaticResource Surface}"
+                BorderBrush="{StaticResource BorderSoft}"
+                BorderThickness="0,0,0,1"
+                Height="62">
+            <Grid Margin="24,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Button x:Name="btnVolverMenu"
+                        Grid.Column="0"
+                        Style="{StaticResource IconButton}"
+                        Click="BtnVolverMenu_Click"
+                        VerticalAlignment="Center"
+                        ToolTip="Volver">
+                    <TextBlock Text="←" FontSize="18"
+                               Foreground="{StaticResource TextPrimary}"/>
+                </Button>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal"
+                            VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Border Width="32" Height="32" CornerRadius="8"
+                            Background="{StaticResource BrandLight}">
+                        <TextBlock Text="📑" FontSize="14"
+                                   FontFamily="Segoe UI Emoji"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
+                        <TextBlock Text="Cuentas por pagar"
+                                   FontSize="14"
+                                   FontWeight="Medium"
+                                   Foreground="{StaticResource TextPrimary}"/>
+                        <TextBlock x:Name="txtInfo"
+                                   Text="Gestión de pagos a proveedores"
+                                   FontSize="10"
+                                   Foreground="{StaticResource TextSecondary}"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <TextBlock Grid.Column="3"
+                           x:Name="TxtMensaje"
+                           Text=""
+                           FontSize="11"
+                           Foreground="{StaticResource TextSecondary}"
+                           VerticalAlignment="Center"/>
+            </Grid>
+        </Border>
+
+        <!-- RESUMEN: 4 cards con totales por categoría -->
+        <Grid Grid.Row="1" Margin="24,16,24,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Pendientes -->
+            <Border Grid.Column="0"
+                    Style="{StaticResource Card}"
+                    Margin="0,0,6,0">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <Border Width="28" Height="28" CornerRadius="6"
+                                Background="{StaticResource BrandLight}">
+                            <TextBlock Text="⏳" FontSize="14"
+                                       FontFamily="Segoe UI Emoji"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="Pendientes"
+                                   FontSize="11"
+                                   FontWeight="Medium"
+                                   Foreground="{StaticResource TextSecondary}"
+                                   VerticalAlignment="Center"
+                                   Margin="10,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock x:Name="txtTotalPendiente"
+                               Text="$0.00"
+                               FontSize="20"
+                               FontWeight="Medium"
+                               Foreground="{StaticResource TextPrimary}"/>
+                    <TextBlock x:Name="txtTotalPendientesRegistros"
+                               Text="0 registros"
+                               FontSize="10"
+                               Foreground="{StaticResource TextMuted}"
+                               Margin="0,2,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Por vencer -->
+            <Border Grid.Column="1"
+                    Style="{StaticResource Card}"
+                    Margin="6,0,6,0">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <Border Width="28" Height="28" CornerRadius="6"
+                                Background="#FEF3C7">
+                            <TextBlock Text="⏰" FontSize="14"
+                                       FontFamily="Segoe UI Emoji"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="Por vencer"
+                                   FontSize="11"
+                                   FontWeight="Medium"
+                                   Foreground="{StaticResource TextSecondary}"
+                                   VerticalAlignment="Center"
+                                   Margin="10,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock x:Name="txtTotalPorVencer"
+                               Text="$0.00"
+                               FontSize="20"
+                               FontWeight="Medium"
+                               Foreground="{StaticResource Warning}"/>
+                    <TextBlock x:Name="txtTotalPorVencerRegistros"
+                               Text="0 registros"
+                               FontSize="10"
+                               Foreground="{StaticResource TextMuted}"
+                               Margin="0,2,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Vencidas -->
+            <Border Grid.Column="2"
+                    Style="{StaticResource Card}"
+                    Margin="6,0,6,0">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <Border Width="28" Height="28" CornerRadius="6"
+                                Background="#FEE2E2">
+                            <TextBlock Text="🚨" FontSize="14"
+                                       FontFamily="Segoe UI Emoji"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="Vencidas"
+                                   FontSize="11"
+                                   FontWeight="Medium"
+                                   Foreground="{StaticResource TextSecondary}"
+                                   VerticalAlignment="Center"
+                                   Margin="10,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock x:Name="txtTotalVencidas"
+                               Text="$0.00"
+                               FontSize="20"
+                               FontWeight="Medium"
+                               Foreground="{StaticResource Danger}"/>
+                    <TextBlock x:Name="txtTotalVencidasRegistros"
+                               Text="0 registros"
+                               FontSize="10"
+                               Foreground="{StaticResource TextMuted}"
+                               Margin="0,2,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Pagadas -->
+            <Border Grid.Column="3"
+                    Style="{StaticResource Card}"
+                    Margin="6,0,0,0">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <Border Width="28" Height="28" CornerRadius="6"
+                                Background="#ECFDF5">
+                            <TextBlock Text="✅" FontSize="14"
+                                       FontFamily="Segoe UI Emoji"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="Pagadas"
+                                   FontSize="11"
+                                   FontWeight="Medium"
+                                   Foreground="{StaticResource TextSecondary}"
+                                   VerticalAlignment="Center"
+                                   Margin="10,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock x:Name="txtTotalPagadas"
+                               Text="$0.00"
+                               FontSize="20"
+                               FontWeight="Medium"
+                               Foreground="{StaticResource Success}"/>
+                    <TextBlock x:Name="txtTotalPagadasRegistros"
+                               Text="0 registros"
+                               FontSize="10"
+                               Foreground="{StaticResource TextMuted}"
+                               Margin="0,2,0,0"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Alias de los contadores del original (visibility collapsed, solo para compatibilidad) -->
+        <StackPanel Visibility="Collapsed">
+            <TextBlock x:Name="txtCantidadPendiente"/>
+            <TextBlock x:Name="txtCantidadPorVencer"/>
+            <TextBlock x:Name="txtCantidadVencidas"/>
+            <TextBlock x:Name="txtCantidadPagadas"/>
+            <Border x:Name="border"/>
+        </StackPanel>
+
+        <!-- TABS con DataGrids -->
+        <Border Grid.Row="2"
+                Background="{StaticResource Surface}"
+                Margin="24,16,24,24">
+            <TabControl Background="Transparent" BorderThickness="0">
+                <TabControl.Resources>
+                    <Style TargetType="TabItem" BasedOn="{StaticResource ModernTabItem}"/>
+                </TabControl.Resources>
+
+                <!-- TAB 1: Pendientes -->
+                <TabItem Header="⏳ Pendientes">
+                    <DataGrid x:Name="dgCuentasPendientes"
+                              Style="{StaticResource CleanDataGrid}"
+                              Margin="0,12,0,0">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="ID" Binding="{Binding id_cuenta}" Width="60"/>
+                            <DataGridTextColumn Header="Orden" Binding="{Binding orden_compra_id}" Width="130"/>
+                            <DataGridTextColumn Header="Proveedor" Binding="{Binding proveedor}" Width="*"/>
+                            <DataGridTextColumn Header="Monto" Binding="{Binding monto, StringFormat=C2}" Width="110">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="FontWeight" Value="Medium"/>
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="Padding" Value="0,0,10,0"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Vence" Binding="{Binding fecha_vencimiento, StringFormat=dd/MM/yyyy}" Width="110"/>
+                            <DataGridTextColumn Header="Días restantes" Binding="{Binding dias_para_vencer}" Width="110">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Center"/>
+                                        <Setter Property="FontWeight" Value="Medium"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+
+                            <!-- Prioridad como badge -->
+                            <DataGridTemplateColumn Header="Prioridad" Width="110">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border CornerRadius="12"
+                                                Padding="10,3"
+                                                HorizontalAlignment="Left"
+                                                VerticalAlignment="Center">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="#EEF2FF"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding prioridad}" Value="Alta">
+                                                            <Setter Property="Background" Value="#FEE2E2"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding prioridad}" Value="Media">
+                                                            <Setter Property="Background" Value="#FEF3C7"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="{Binding prioridad}"
+                                                       FontSize="10"
+                                                       FontWeight="Medium">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="#4F46E5"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding prioridad}" Value="Alta">
+                                                                <Setter Property="Foreground" Value="#DC2626"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding prioridad}" Value="Media">
+                                                                <Setter Property="Foreground" Value="#D97706"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <!-- Acción pagar -->
+                            <DataGridTemplateColumn Header="" Width="110">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Click="BtnPagarCuenta_Click"
+        Tag="{Binding id_cuenta}"
+        Height="28"
+        Padding="14,0"
+        Background="{StaticResource Brand}"
+        Foreground="White"
+        BorderThickness="0"
+        FontSize="11"
+        FontWeight="Medium"
+        Cursor="Hand"
+        Margin="4,6">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="{TemplateBinding Background}"
+                    CornerRadius="6"
+                    Padding="{TemplateBinding Padding}">
+                                                        <ContentPresenter HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                            💰 Pagar
+                                        </Button>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </TabItem>
+
+                <!-- TAB 2: Por vencer -->
+                <TabItem Header="⏰ Por vencer">
+                    <DataGrid x:Name="dgCuentasPorVencer"
+                              Style="{StaticResource CleanDataGrid}"
+                              Margin="0,12,0,0">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="ID" Binding="{Binding id_cuenta}" Width="60"/>
+                            <DataGridTextColumn Header="Proveedor" Binding="{Binding proveedor}" Width="*"/>
+                            <DataGridTextColumn Header="Monto" Binding="{Binding monto, StringFormat=C2}" Width="110">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="FontWeight" Value="Medium"/>
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="Padding" Value="0,0,10,0"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Vence" Binding="{Binding fecha_vencimiento, StringFormat=dd/MM/yyyy}" Width="110"/>
+                            <DataGridTextColumn Header="Días restantes" Binding="{Binding dias_restantes}" Width="110">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Center"/>
+                                        <Setter Property="FontWeight" Value="Medium"/>
+                                        <Setter Property="Foreground" Value="{StaticResource Warning}"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Estado" Binding="{Binding estado}" Width="120"/>
+                            <DataGridTemplateColumn Header="" Width="110">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Click="BtnPagarCuenta_Click"
+        Tag="{Binding id_cuenta}"
+        Height="28"
+        Padding="14,0"
+        Background="{StaticResource Brand}"
+        Foreground="White"
+        BorderThickness="0"
+        FontSize="11"
+        FontWeight="Medium"
+        Cursor="Hand"
+        Margin="4,6">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="{TemplateBinding Background}"
+                    CornerRadius="6"
+                    Padding="{TemplateBinding Padding}">
+                                                        <ContentPresenter HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                            💰 Pagar
+                                        </Button>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </TabItem>
+
+                <!-- TAB 3: Vencidas -->
+                <TabItem Header="🚨 Vencidas">
+                    <DataGrid x:Name="dgCuentasVencidas"
+                              Style="{StaticResource CleanDataGrid}"
+                              Margin="0,12,0,0">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="ID" Binding="{Binding id_cuenta}" Width="60"/>
+                            <DataGridTextColumn Header="Proveedor" Binding="{Binding proveedor}" Width="*"/>
+                            <DataGridTextColumn Header="Monto" Binding="{Binding monto, StringFormat=C2}" Width="110">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="FontWeight" Value="Medium"/>
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="Padding" Value="0,0,10,0"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Venció" Binding="{Binding fecha_vencimiento, StringFormat=dd/MM/yyyy}" Width="110"/>
+                            <DataGridTextColumn Header="Días vencidos" Binding="{Binding dias_vencidos}" Width="120">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Center"/>
+                                        <Setter Property="FontWeight" Value="Medium"/>
+                                        <Setter Property="Foreground" Value="{StaticResource Danger}"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Estado" Binding="{Binding estado}" Width="120"/>
+                            <DataGridTemplateColumn Header="" Width="110">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Click="BtnPagarCuenta_Click"
+                                            Tag="{Binding id_cuenta}"
+                                            Height="28"
+                                            Padding="14,0"
+                                            Background="{StaticResource Danger}"
+                                            Foreground="White"
+                                            BorderThickness="0"
+                                            FontSize="11"
+                                            FontWeight="Medium"
+                                            Cursor="Hand"
+                                            Margin="4,6">                   
+                                        <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="{TemplateBinding Background}"
+                                                    CornerRadius="6"
+                                                    Padding="{TemplateBinding Padding}">        
+                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                            🚨 Pagar
+                                        </Button>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </TabItem>
+
+                <!-- TAB 4: Pagadas -->
+                <TabItem Header="✅ Pagadas">
+                    <DataGrid x:Name="dgCuentasPagadas"
+                              Style="{StaticResource CleanDataGrid}"
+                              Margin="0,12,0,0">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="ID" Binding="{Binding id_cuenta}" Width="60"/>
+                            <DataGridTextColumn Header="Proveedor" Binding="{Binding proveedor}" Width="*"/>
+                            <DataGridTextColumn Header="Monto" Binding="{Binding monto, StringFormat=C2}" Width="110">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="FontWeight" Value="Medium"/>
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="Padding" Value="0,0,10,0"/>
+                                        <Setter Property="Foreground" Value="{StaticResource Success}"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Fecha compra" Binding="{Binding fecha_compra, StringFormat=dd/MM/yyyy}" Width="110"/>
+                            <DataGridTextColumn Header="Fecha pago" Binding="{Binding fecha_pago, StringFormat=dd/MM/yyyy}" Width="110"/>
+                            <DataGridTextColumn Header="Diferencia" Binding="{Binding dias_diferencia}" Width="100">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Center"/>
+                                        <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Método" Binding="{Binding metodo_pago}" Width="130"/>
+                            <DataGridTextColumn Header="Estado" Binding="{Binding estado_pago}" Width="120"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </TabItem>
+            </TabControl>
+        </Border>
+    </Grid>
+</Window>

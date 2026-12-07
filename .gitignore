@@ -1,0 +1,18 @@
+# Build / IDE
+bin/
+obj/
+.vs/
+*.user
+*.suo
+
+# Configuración local con credenciales (usar appsettings.example.json)
+appsettings.json
+
+# Respaldos y datos locales
+*.sql
+*.dump
+tienda.db
+
+# Python
+__pycache__/
+.venv/

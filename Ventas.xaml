@@ -1,0 +1,633 @@
+﻿<Window x:Class="SistemaTienda.VentasWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Ventas — Licorería"
+        Height="768"
+        Width="1366"
+        MinHeight="700"
+        MinWidth="1200"
+        WindowState="Maximized"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource AppBackground}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <Window.Resources>
+        <!-- Estilo DataGrid limpio -->
+        <Style x:Key="CleanDataGrid" TargetType="DataGrid">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="GridLinesVisibility" Value="None"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="SelectionMode" Value="Single"/>
+            <Setter Property="SelectionUnit" Value="FullRow"/>
+            <Setter Property="RowBackground" Value="Transparent"/>
+            <Setter Property="AlternatingRowBackground" Value="#FAFBFC"/>
+            <Setter Property="RowHeight" Value="40"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="#F3F4F6"/>
+        </Style>
+
+        <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="#F9FAFB"/>
+            <Setter Property="Foreground" Value="#6B7280"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Padding" Value="12,10"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="BorderBrush" Value="#E5E7EB"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+        </Style>
+
+        <Style TargetType="DataGridCell">
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridCell">
+                        <Border Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="#EEF2FF"/>
+                    <Setter Property="Foreground" Value="#111827"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style TargetType="DataGridRow">
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#F9FAFB"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <Window.Triggers>
+        <EventTrigger RoutedEvent="Loaded">
+            <BeginStoryboard>
+                <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="MainGrid"
+                                     Storyboard.TargetProperty="Opacity"
+                                     From="0" To="1" Duration="0:0:0.3"
+                                     EasingFunction="{StaticResource EaseOut}"/>
+                </Storyboard>
+            </BeginStoryboard>
+        </EventTrigger>
+    </Window.Triggers>
+
+    <Grid x:Name="MainGrid" Opacity="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <!-- Topbar -->
+            <RowDefinition Height="*"/>
+            <!-- Contenido -->
+        </Grid.RowDefinitions>
+
+        <!-- =================================================
+             TOPBAR: título + info de venta + acciones
+        =================================================== -->
+        <Border Grid.Row="0"
+                Background="{StaticResource Surface}"
+                BorderBrush="{StaticResource BorderSoft}"
+                BorderThickness="0,0,0,1"
+                Height="62">
+            <Grid Margin="24,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Volver -->
+                <Button x:Name="btnVolverMenu"
+                        Grid.Column="0"
+                        Style="{StaticResource IconButton}"
+                        Click="BtnVolverMenu_Click"
+                        ToolTip="Volver al menú"
+                        VerticalAlignment="Center">
+                    <TextBlock Text="←" FontSize="18"
+                               Foreground="{StaticResource TextPrimary}"/>
+                </Button>
+
+                <!-- Título -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal"
+                            VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Border Width="32" Height="32" CornerRadius="8"
+                            Background="{StaticResource BrandLight}">
+                        <TextBlock Text="💰" FontSize="14"
+                                   FontFamily="Segoe UI Emoji"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
+                        <TextBlock Text="Punto de venta" FontSize="14"
+                                   FontWeight="Medium"
+                                   Foreground="{StaticResource TextPrimary}"/>
+                        <TextBlock x:Name="txtInfoVenta"
+                                   Text="Agrega productos al carrito para comenzar"
+                                   FontSize="10"
+                                   Foreground="{StaticResource TextSecondary}"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Fecha -->
+                <TextBlock Grid.Column="3"
+                           x:Name="txtFechaVenta"
+                           Text=""
+                           FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{StaticResource TextSecondary}"
+                           Margin="0,0,16,0"/>
+
+                <!-- Botón Devolución -->
+                <Button x:Name="btnDevolucion"
+                        Grid.Column="4"
+                        Style="{StaticResource SecondaryButton}"
+                        Padding="12,8"
+                        Margin="0,0,8,0"
+                        VerticalAlignment="Center"
+                        Click="BtnDevolucion_Click">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="↩" FontSize="12" Margin="0,0,6,0"/>
+                        <TextBlock Text="Devolución" FontSize="12"/>
+                    </StackPanel>
+                </Button>
+
+                <!-- Botón Merma -->
+                <Button x:Name="btnMerma"
+                        Grid.Column="5"
+                        Style="{StaticResource SecondaryButton}"
+                        Padding="12,8"
+                        VerticalAlignment="Center"
+                        Click="BtnMerma_Click">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="⚠" FontSize="12" Margin="0,0,6,0"/>
+                        <TextBlock Text="Merma" FontSize="12"/>
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </Border>
+
+        <!-- =================================================
+             CONTENIDO: 2 columnas — productos + carrito
+        =================================================== -->
+        <Grid Grid.Row="1" Margin="24">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="420"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- ====== COLUMNA IZQUIERDA: productos disponibles ====== -->
+            <Border x:Name="ProductsPanel"
+                    Grid.Column="0"
+                    Style="{StaticResource Card}"
+                    Padding="0"
+                    Margin="0,0,12,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Header productos -->
+                    <Grid Grid.Row="0" Margin="20,18,20,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Productos disponibles"
+                                       FontSize="14"
+                                       FontWeight="Medium"
+                                       Foreground="{StaticResource TextPrimary}"/>
+                            <TextBlock x:Name="txtInfoAccion"
+                                       Text="Escanea o busca un producto"
+                                       FontSize="11"
+                                       Foreground="{StaticResource TextSecondary}"
+                                       Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Búsqueda -->
+                    <Grid Grid.Row="1" Margin="20,0,20,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0"
+                                Background="{StaticResource SurfaceAlt}"
+                                CornerRadius="8"
+                                Height="40">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="🔍"
+                                           FontSize="13"
+                                           Margin="14,0,0,0"
+                                           VerticalAlignment="Center"
+                                           Opacity="0.55"/>
+                                <TextBox x:Name="txtBuscarProducto"
+                                         Grid.Column="1"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         FontSize="13"
+                                         Padding="10,0,12,0"
+                                         VerticalContentAlignment="Center"
+                                         TextChanged="TxtBuscarProducto_TextChanged"
+                                         GotFocus="TxtBuscarProducto_GotFocus"
+                                         LostFocus="TxtBuscarProducto_LostFocus"/>
+                            </Grid>
+                        </Border>
+
+                        <Button x:Name="btnBuscarProducto"
+                                Grid.Column="1"
+                                Style="{StaticResource SecondaryButton}"
+                                Padding="14,10"
+                                Margin="8,0,0,0"
+                                Click="BtnBuscarProducto_Click">
+                            <TextBlock Text="Buscar" FontSize="12"/>
+                        </Button>
+
+                        <Button x:Name="btnLimpiarBusqueda"
+                                Grid.Column="2"
+                                Style="{StaticResource IconButton}"
+                                Margin="4,0,0,0"
+                                ToolTip="Limpiar búsqueda"
+                                Click="BtnLimpiarBusqueda_Click">
+                            <TextBlock Text="✕" FontSize="12"
+                                       Foreground="{StaticResource TextSecondary}"/>
+                        </Button>
+                    </Grid>
+
+                    <!-- DataGrid de productos -->
+                    <DataGrid x:Name="dgProductosVenta"
+                              Grid.Row="2"
+                              Style="{StaticResource CleanDataGrid}"
+                              Margin="12,0,12,12">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Código" Binding="{Binding codigo_barras}" Width="140"/>
+                            <DataGridTextColumn Header="Nombre" Binding="{Binding nombre}" Width="*"/>
+                            <DataGridTextColumn Header="Categoría" Binding="{Binding categoria}" Width="140"/>
+                            <DataGridTextColumn Header="Precio" Binding="{Binding precio_venta, StringFormat=C2}" Width="100"/>
+                            <DataGridTextColumn Header="Stock" Binding="{Binding stock_actual}" Width="70"/>
+                            <DataGridTemplateColumn Header="" Width="80">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Click="BtnAgregarProducto_Click"
+                                                Background="{StaticResource Brand}"
+                                                Foreground="White"
+                                                BorderThickness="0"
+                                                Padding="10,4"
+                                                FontSize="11"
+                                                FontWeight="Medium"
+                                                Cursor="Hand"
+                                                Margin="4,6">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="{TemplateBinding Background}"
+                                                            CornerRadius="6"
+                                                            Padding="{TemplateBinding Padding}">
+                                                        <ContentPresenter HorizontalAlignment="Center"
+                                                                          VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                            + Agregar
+                                        </Button>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </Border>
+
+            <!-- ====== COLUMNA DERECHA: carrito + totales + pago ====== -->
+            <Border x:Name="CartPanel"
+                    Grid.Column="1"
+                    Style="{StaticResource Card}"
+                    Padding="0"
+                    Margin="12,0,0,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <!-- Header carrito -->
+                        <RowDefinition Height="*"/>
+                        <!-- Items -->
+                        <RowDefinition Height="Auto"/>
+                        <!-- Resumen totales -->
+                        <RowDefinition Height="Auto"/>
+                        <!-- Método pago + efectivo -->
+                        <RowDefinition Height="Auto"/>
+                        <!-- Botón finalizar -->
+                    </Grid.RowDefinitions>
+
+                    <!-- Header del carrito -->
+                    <Grid Grid.Row="0" Margin="20,18,20,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal">
+                            <TextBlock Text="🛒" FontSize="14"
+                                       FontFamily="Segoe UI Emoji"
+                                       Margin="0,0,8,0"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="Carrito"
+                                       FontSize="14"
+                                       FontWeight="Medium"
+                                       Foreground="{StaticResource TextPrimary}"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock x:Name="txtCantidadItems"
+                                       Text="(0 items)"
+                                       FontSize="11"
+                                       Foreground="{StaticResource TextSecondary}"
+                                       Margin="8,0,0,0"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <Button x:Name="btnLimpiarCarrito"
+                                Grid.Column="2"
+                                Style="{StaticResource IconButton}"
+                                Width="32" Height="32"
+                                ToolTip="Limpiar carrito"
+                                Click="BtnLimpiarCarrito_Click">
+                            <TextBlock Text="🗑" FontSize="12"
+                                       FontFamily="Segoe UI Emoji"/>
+                        </Button>
+                    </Grid>
+
+                    <!-- DataGrid del carrito -->
+                    <Border Grid.Row="1"
+                            BorderBrush="{StaticResource BorderSoft}"
+                            BorderThickness="0,1,0,1">
+                        <DataGrid x:Name="dgCarrito"
+                                  Style="{StaticResource CleanDataGrid}"
+                                  Margin="0">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Producto" Binding="{Binding Nombre}" Width="*"/>
+                                <DataGridTemplateColumn Header="Cant." Width="90">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center">
+                                                <Button Click="BtnDisminuirCantidad_Click"
+                                                        Width="22" Height="22"
+                                                        Background="{StaticResource SurfaceAlt}"
+                                                        BorderThickness="0"
+                                                        FontSize="12"
+                                                        Cursor="Hand"
+                                                        Padding="0">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border Background="{TemplateBinding Background}"
+                                                                    CornerRadius="4">
+                                                                <ContentPresenter HorizontalAlignment="Center"
+                                                                                  VerticalAlignment="Center"/>
+                                                            </Border>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                    −
+                                                </Button>
+                                                <TextBlock Text="{Binding Cantidad}"
+                                                           FontSize="12"
+                                                           FontWeight="Medium"
+                                                           VerticalAlignment="Center"
+                                                           MinWidth="22"
+                                                           TextAlignment="Center"
+                                                           Margin="4,0"/>
+                                                <Button Click="BtnAumentarCantidad_Click"
+                                                        Width="22" Height="22"
+                                                        Background="{StaticResource SurfaceAlt}"
+                                                        BorderThickness="0"
+                                                        FontSize="12"
+                                                        Cursor="Hand"
+                                                        Padding="0">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border Background="{TemplateBinding Background}"
+                                                                    CornerRadius="4">
+                                                                <ContentPresenter HorizontalAlignment="Center"
+                                                                                  VerticalAlignment="Center"/>
+                                                            </Border>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                    +
+                                                </Button>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="Precio" Binding="{Binding Precio, StringFormat=C2}" Width="70"/>
+                                <DataGridTextColumn Header="Subtotal" Binding="{Binding Subtotal, StringFormat=C2}" Width="80"/>
+                                <DataGridTemplateColumn Header="" Width="36">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Button Click="BtnEliminarItem_Click"
+                                                    Width="24" Height="24"
+                                                    Background="Transparent"
+                                                    BorderThickness="0"
+                                                    Cursor="Hand"
+                                                    ToolTip="Eliminar">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border Background="{TemplateBinding Background}"
+                                                                CornerRadius="4">
+                                                            <ContentPresenter HorizontalAlignment="Center"
+                                                                              VerticalAlignment="Center"/>
+                                                        </Border>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                                <TextBlock Text="✕"
+                                                           FontSize="11"
+                                                           Foreground="{StaticResource Danger}"/>
+                                            </Button>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Border>
+
+                    <!-- RESUMEN DE TOTALES -->
+                    <StackPanel Grid.Row="2" Margin="20,14,20,0">
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Subtotal"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextSecondary}"/>
+                            <TextBlock Grid.Column="1" x:Name="txtSubtotal"
+                                       Text="$0.00"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextPrimary}"/>
+                        </Grid>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="IVA (16%)"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextSecondary}"/>
+                            <TextBlock Grid.Column="1" x:Name="txtIVA"
+                                       Text="$0.00"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextPrimary}"/>
+                        </Grid>
+                        <Border Height="1" Background="{StaticResource BorderSoft}" Margin="0,0,0,10"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Total"
+                                       FontSize="14"
+                                       FontWeight="Medium"
+                                       Foreground="{StaticResource TextPrimary}"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" x:Name="txtTotal"
+                                       Text="$0.00"
+                                       FontSize="22"
+                                       FontWeight="Medium"
+                                       Foreground="{StaticResource Brand}"/>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- MÉTODO DE PAGO + EFECTIVO -->
+                    <!-- MÉTODO DE PAGO + EFECTIVO -->
+                    <StackPanel Grid.Row="3" Margin="20,16,20,0">
+                        <TextBlock Text="Método de pago"
+               FontSize="11"
+               FontWeight="Medium"
+               Foreground="{StaticResource TextPrimary}"
+               Margin="0,0,0,6"/>
+                        <ComboBox x:Name="cmbMetodoPago" 
+              Height="38" 
+              FontSize="12" 
+              Padding="10,0" 
+              VerticalContentAlignment="Center" 
+              SelectionChanged="CmbMetodoPago_SelectionChanged">
+                            <ComboBoxItem Content="💵 Efectivo" Tag="Efectivo" IsSelected="True"/>
+                            <ComboBoxItem Content="💳 Tarjeta de Débito" Tag="Tarjeta Débito"/>
+                            <ComboBoxItem Content="💳 Tarjeta de Crédito" Tag="Tarjeta Crédito"/>
+                            <ComboBoxItem Content="🏦 Transferencia" Tag="Transferencia"/>
+                        </ComboBox>
+
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0"
+                   Text="Efectivo recibido"
+                   FontSize="11"
+                   FontWeight="Medium"
+                   Foreground="{StaticResource TextPrimary}"
+                   Margin="0,0,0,6"/>
+                            <TextBlock Grid.Row="0" Grid.Column="1"
+                   Text="Cambio"
+                   FontSize="11"
+                   FontWeight="Medium"
+                   Foreground="{StaticResource TextPrimary}"
+                   Margin="8,0,0,6"/>
+
+                            <TextBox Grid.Row="1" Grid.Column="0"
+                 x:Name="txtEfectivoRecibido"
+                 Style="{StaticResource ModernTextBox}"
+                 Height="38"
+                 FontSize="13"
+                 Text="0.00"
+                 TextChanged="TxtEfectivoRecibido_TextChanged"
+                 GotFocus="TxtEfectivoRecibido_GotFocus"
+                 LostFocus="TxtEfectivoRecibido_LostFocus"/>
+
+                            <Border Grid.Row="1" Grid.Column="1"
+                Background="{StaticResource SurfaceAlt}"
+                CornerRadius="8"
+                Height="38"
+                Margin="8,0,0,0">
+                                <TextBlock x:Name="txtCambio"
+                       Text="$0.00"
+                       FontSize="14"
+                       FontWeight="Medium"
+                       Foreground="{StaticResource Success}"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+
+                        <!-- Tipo de ID (CORREGIDO CON TAGS) -->
+                        <StackPanel Margin="0,10,0,0">
+                            <TextBlock Text="Tipo de ID verificada (opcional)"
+                   FontSize="10"
+                   Foreground="{StaticResource TextSecondary}"
+                   Margin="0,0,0,4"/>
+                            <ComboBox x:Name="cmbTipoID"
+                  Height="34"
+                  FontSize="11"
+                  Padding="10,0"
+                  VerticalContentAlignment="Center">
+                                <ComboBoxItem Content="Ninguna" Tag="Ninguna" IsSelected="True"/>
+                                <ComboBoxItem Content="INE" Tag="INE"/>
+                                <ComboBoxItem Content="Pasaporte" Tag="Pasaporte"/>
+                                <ComboBoxItem Content="Licencia" Tag="Licencia"/>
+                            </ComboBox>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- BOTÓN FINALIZAR -->
+                    <Button x:Name="btnFinalizarVenta"
+                            Grid.Row="4"
+                            Style="{StaticResource PrimaryButton}"
+                            Height="48"
+                            FontSize="13"
+                            Margin="20,18,20,20"
+                            Click="BtnFinalizarVenta_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="✓" FontSize="14" Margin="0,0,8,0"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="Finalizar venta"
+                                       FontSize="13"
+                                       FontWeight="Medium"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- Elementos auxiliares ocultos que el XAML original tenía con animaciones -->
+            <Border x:Name="HeaderSection" Visibility="Collapsed"/>
+            <Border x:Name="border" Visibility="Collapsed">
+                <Border.RenderTransform>
+                    <ScaleTransform x:Name="borderScale" ScaleX="1" ScaleY="1"/>
+                </Border.RenderTransform>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>
