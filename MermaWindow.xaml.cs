@@ -223,11 +223,12 @@ namespace SistemaTienda
                 try
                 {
                     int.TryParse(txtIdEmpleado.Text.Trim(), out int idAutoriza);
-                    var dt = db.Find("empleado",
-                        "{ _id: @0, 'contraseña': @1, estado_empleado: 'Activo' }", null, 0,
-                        idAutoriza, txtPassword.Password);
+                    var dt = db.Find("empleado", "{ _id: @0, estado_empleado: 'Activo' }", null, 0, idAutoriza);
 
-                    if (dt.Rows.Count == 0)
+                    // Las contraseñas están guardadas con BCrypt: se verifican en código,
+                    // no comparando el texto plano contra el hash en la consulta.
+                    if (dt.Rows.Count == 0 ||
+                        !Seguridad.VerificarPassword(txtPassword.Password, dt.Rows[0]["contraseña"].ToString()))
                     {
                         MessageBox.Show("❌ Credenciales incorrectas", "Error de Autenticación",
                             MessageBoxButton.OK, MessageBoxImage.Error);
