@@ -1,8 +1,15 @@
 ﻿using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.Data;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
-using MySqlConnector;
+using System.Text.RegularExpressions;
+using MongoDB.Bson;
+using MongoDB.Bson.IO;
+using MongoDB.Bson.Serialization;
+using MongoDB.Driver;
 
 namespace SistemaTienda
 {
@@ -13,402 +20,281 @@ namespace SistemaTienda
         Disconnected
     }
 
-    public class DbServerConfig
-    {
-        public string Server { get; set; }
-        public string Port { get; set; } = "3306";
-        public string Database { get; set; }
-        public string User { get; set; }
-        public string Password { get; set; }
-        public string Description { get; set; }
-
-        public string BuildConnectionString(int timeoutSeconds)
-        {
-            return $"Server={Server};Port={Port};Database={Database};" +
-                   $"Uid={User};Pwd={Password};" +
-                   $"Allow User Variables=true;" +
-                   $"Connection Timeout={timeoutSeconds};" +
-                   $"Default Command Timeout=30;" +
-                   $"Pooling=true;";
-        }
-    }
-
     public class DatabaseConfig
     {
-        public DbServerConfig Primary { get; set; }
-        public DbServerConfig Failover { get; set; }
-        public int ConnectionTimeout { get; set; } = 5;
-        public int RetryIntervalSeconds { get; set; } = 30;
-        public bool AllowWritesOnFailover { get; set; } = false;
+        public string ConnectionString { get; set; } = "mongodb://172.22.0.1:27017/?directConnection=true";
+        public string Name { get; set; } = "licoreria_db";
+        public int TimeoutSeconds { get; set; } = 5;
     }
 
+    /// <summary>
+    /// Transacción multi-documento de MongoDB (requiere replica set).
+    /// Reemplaza a la transacción de MySQL; las operaciones que hacían los triggers
+    /// (stock, auditoría) se ejecutan dentro de la misma transacción.
+    /// </summary>
     public class TransaccionScope : IDisposable
     {
-        private MySqlConnection _conn;
-        private MySqlTransaction _trans;
-        private bool _disposed;
+        private readonly DatabaseManager _db;
+        private bool _terminada;
 
-        public TransaccionScope(MySqlConnection conn, MySqlTransaction trans)
+        public IClientSessionHandle Session { get; }
+
+        internal TransaccionScope(DatabaseManager db, IClientSessionHandle session)
         {
-            _conn = conn;
-            _trans = trans;
+            _db = db;
+            Session = session;
+            Session.StartTransaction();
         }
 
-        public MySqlCommand CrearComando()
-        {
-            var cmd = _conn.CreateCommand();
-            cmd.Transaction = _trans;
-            return cmd;
-        }
+        public void Insert(string coleccion, BsonDocument doc) =>
+            _db.Col(coleccion).InsertOne(Session, doc);
+
+        public long Update(string coleccion, string filtro, string cambios, params object[] args) =>
+            _db.Col(coleccion).UpdateOne(Session, Mql.Doc(filtro, args), Mql.Doc(cambios, args)).ModifiedCount;
+
+        public long UpdateMany(string coleccion, string filtro, string cambios, params object[] args) =>
+            _db.Col(coleccion).UpdateMany(Session, Mql.Doc(filtro, args), Mql.Doc(cambios, args)).ModifiedCount;
+
+        public long Delete(string coleccion, string filtro, params object[] args) =>
+            _db.Col(coleccion).DeleteMany(Session, Mql.Doc(filtro, args)).DeletedCount;
+
+        public BsonDocument FindOne(string coleccion, string filtro, params object[] args) =>
+            _db.Col(coleccion).Find(Session, Mql.Doc(filtro, args)).FirstOrDefault();
+
+        public int SiguienteId(string coleccion) => _db.SiguienteId(coleccion, Session);
+
+        public void Auditar(string accion, string tabla, object registroId, string anterior, string nuevo, int? empleadoId = null) =>
+            _db.RegistrarAuditoria(empleadoId ?? SesionActual.IdEmpleado, accion, tabla,
+                registroId?.ToString(), anterior, nuevo, null, Session);
 
         public void Commit()
         {
-            _trans?.Commit();
-            _disposed = true;
+            Session.CommitTransaction();
+            _terminada = true;
         }
 
         public void Rollback()
         {
-            _trans?.Rollback();
-            _disposed = true;
+            if (!_terminada && Session.IsInTransaction) Session.AbortTransaction();
+            _terminada = true;
         }
 
         public void Dispose()
         {
-            if (!_disposed)
-            {
-                _trans?.Rollback();
-            }
-            _trans?.Dispose();
-            _conn?.Dispose();
+            try { Rollback(); } catch { }
+            Session.Dispose();
         }
     }
 
     /// <summary>
-    /// Gestor de conexiones con failover automático y detección de rol maestro/esclavo.
+    /// Acceso a MongoDB. Conserva la interfaz pública que usaban las ventanas
+    /// (estado de conexión, auditoría, transacciones) y agrega helpers para
+    /// consultas que devuelven DataTable, de modo que los DataGrid no cambian.
     /// </summary>
     public class DatabaseManager
     {
-        private DatabaseConfig _config;
-        private DbConnectionState _currentState = DbConnectionState.Disconnected;
-        private DateTime _lastPrimaryAttempt = DateTime.MinValue;
-        private readonly object _stateLock = new object();
+        private static readonly object _initLock = new object();
+        private static DatabaseConfig _config;
+        private static MongoClient _client;
+        private static IMongoDatabase _database;
+        private static DbConnectionState _estado = DbConnectionState.Disconnected;
 
-        /// <summary>
-        /// Evento para actualizar indicador visual cuando cambia el estado.
-        /// </summary>
         public event Action<DbConnectionState> OnConnectionStateChanged;
 
-        public DbConnectionState CurrentState
-        {
-            get { lock (_stateLock) return _currentState; }
-        }
+        public DbConnectionState CurrentState => _estado;
 
-        /// <summary>
-        /// Constructor - carga la configuración desde appsettings.json
-        /// </summary>
         public DatabaseManager()
         {
-            CargarConfiguracion();
+            lock (_initLock)
+            {
+                if (_client != null) return;
+                _config = CargarConfiguracion();
+                var settings = MongoClientSettings.FromConnectionString(_config.ConnectionString);
+                settings.ServerSelectionTimeout = TimeSpan.FromSeconds(_config.TimeoutSeconds);
+                settings.ConnectTimeout = TimeSpan.FromSeconds(_config.TimeoutSeconds);
+                _client = new MongoClient(settings);
+                _database = _client.GetDatabase(_config.Name);
+            }
         }
 
-        private void CargarConfiguracion()
+        private static DatabaseConfig CargarConfiguracion()
         {
+            string ruta = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "appsettings.json");
+            if (!File.Exists(ruta))
+                throw new FileNotFoundException(
+                    "appsettings.json no encontrado. Copia appsettings.example.json a appsettings.json.", ruta);
             try
             {
-                string configPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "appsettings.json");
-                if (!File.Exists(configPath))
-                    throw new FileNotFoundException("appsettings.json no encontrado", configPath);
-
-                string json = File.ReadAllText(configPath);
-                var doc = JsonDocument.Parse(json);
-                var dbElement = doc.RootElement.GetProperty("Database");
-
-                _config = new DatabaseConfig
-                {
-                    ConnectionTimeout = dbElement.TryGetProperty("ConnectionTimeout", out var ct) ? ct.GetInt32() : 5,
-                    RetryIntervalSeconds = dbElement.TryGetProperty("RetryIntervalSeconds", out var ri) ? ri.GetInt32() : 30,
-                    AllowWritesOnFailover = dbElement.TryGetProperty("AllowWritesOnFailover", out var aw) && aw.GetBoolean(),
-                    Primary = ParseServer(dbElement.GetProperty("Primary")),
-                    Failover = dbElement.TryGetProperty("Failover", out var fo) ? ParseServer(fo) : null
-                };
+                using var doc = JsonDocument.Parse(File.ReadAllText(ruta));
+                var el = doc.RootElement.GetProperty("Database");
+                var cfg = new DatabaseConfig();
+                if (el.TryGetProperty("ConnectionString", out var cs)) cfg.ConnectionString = cs.GetString();
+                if (el.TryGetProperty("Name", out var n)) cfg.Name = n.GetString();
+                if (el.TryGetProperty("TimeoutSeconds", out var t)) cfg.TimeoutSeconds = t.GetInt32();
+                return cfg;
             }
             catch (Exception ex)
             {
-                throw new InvalidOperationException(
-                    $"Error al cargar appsettings.json: {ex.Message}", ex);
+                throw new InvalidOperationException($"Error al cargar appsettings.json: {ex.Message}", ex);
             }
         }
 
-        private DbServerConfig ParseServer(JsonElement el)
+        private void SetState(DbConnectionState nuevo)
         {
-            return new DbServerConfig
-            {
-                Server = el.GetProperty("Server").GetString(),
-                Port = el.TryGetProperty("Port", out var p) ? p.GetString() : "3306",
-                Database = el.GetProperty("Database").GetString(),
-                User = el.GetProperty("User").GetString(),
-                Password = el.GetProperty("Password").GetString(),
-                Description = el.TryGetProperty("Description", out var d) ? d.GetString() : ""
-            };
+            if (_estado == nuevo) return;
+            _estado = nuevo;
+            try { OnConnectionStateChanged?.Invoke(nuevo); } catch { }
         }
 
-        private void SetState(DbConnectionState newState)
-        {
-            lock (_stateLock)
-            {
-                if (_currentState != newState)
-                {
-                    _currentState = newState;
-                    try { OnConnectionStateChanged?.Invoke(newState); } catch { }
-                }
-            }
-        }
+        // ============================================================
+        // CONEXIÓN
+        // ============================================================
 
-        /// <summary>
-        /// Abre una conexión seleccionando el mejor servidor disponible.
-        /// </summary>
-        private MySqlConnection OpenConnection(out bool isMaster)
-        {
-            if (_config == null)
-                throw new InvalidOperationException("DatabaseManager no inicializado.");
-
-            isMaster = false;
-            Exception primaryException = null;
-            Exception failoverException = null;
-
-            bool tryPrimary = true;
-            lock (_stateLock)
-            {
-                if (_currentState == DbConnectionState.Failover)
-                {
-                    var elapsed = (DateTime.Now - _lastPrimaryAttempt).TotalSeconds;
-                    tryPrimary = elapsed >= _config.RetryIntervalSeconds;
-                }
-            }
-
-            if (tryPrimary)
-            {
-                try
-                {
-                    _lastPrimaryAttempt = DateTime.Now;
-                    var conn = new MySqlConnection(_config.Primary.BuildConnectionString(_config.ConnectionTimeout));
-                    conn.Open();
-                    isMaster = CheckIsMaster(conn);
-                    SetState(isMaster ? DbConnectionState.Master : DbConnectionState.Failover);
-                    SetEmpleadoActual(conn);
-                    return conn;
-                }
-                catch (Exception ex)
-                {
-                    primaryException = ex;
-                    System.Diagnostics.Debug.WriteLine($"[DB] Primario falló: {ex.Message}");
-                }
-            }
-
-            if (_config.Failover != null)
-            {
-                try
-                {
-                    var conn = new MySqlConnection(_config.Failover.BuildConnectionString(_config.ConnectionTimeout));
-                    conn.Open();
-                    isMaster = CheckIsMaster(conn);
-                    SetState(isMaster ? DbConnectionState.Master : DbConnectionState.Failover);
-                    SetEmpleadoActual(conn);
-                    return conn;
-                }
-                catch (Exception ex)
-                {
-                    failoverException = ex;
-                    System.Diagnostics.Debug.WriteLine($"[DB] Failover falló: {ex.Message}");
-                }
-            }
-
-            SetState(DbConnectionState.Disconnected);
-            string mensaje = "No se pudo conectar a ninguna base de datos.\n\n";
-            if (primaryException != null)
-                mensaje += $"• Primario ({_config.Primary.Server}): {primaryException.Message}\n";
-            if (failoverException != null)
-                mensaje += $"• Respaldo ({_config.Failover?.Server}): {failoverException.Message}\n";
-            mensaje += "\nVerifica tu red y que al menos un servidor MySQL esté activo.";
-            throw new InvalidOperationException(mensaje);
-        }
-
-        private bool CheckIsMaster(MySqlConnection conn)
-        {
-            try
-            {
-                using (var cmd = new MySqlCommand("SELECT @@read_only", conn))
-                {
-                    object result = cmd.ExecuteScalar();
-                    bool readOnly = Convert.ToInt32(result) == 1;
-                    return !readOnly;
-                }
-            }
-            catch
-            {
-                return true;
-            }
-        }
-
-        private void SetEmpleadoActual(MySqlConnection conn)
-        {
-            try
-            {
-                if (SesionActual.IdEmpleado > 0)
-                {
-                    using (var cmd = new MySqlCommand(
-                        $"SET @empleado_actual_id = {SesionActual.IdEmpleado}", conn))
-                    {
-                        cmd.ExecuteNonQuery();
-                    }
-                }
-            }
-            catch { }
-        }
-
-        private bool IsWriteOperation(string sql)
-        {
-            if (string.IsNullOrWhiteSpace(sql)) return false;
-            string trimmed = sql.TrimStart().ToUpperInvariant();
-            return trimmed.StartsWith("INSERT")
-                || trimmed.StartsWith("UPDATE")
-                || trimmed.StartsWith("DELETE")
-                || trimmed.StartsWith("REPLACE")
-                || trimmed.StartsWith("CREATE")
-                || trimmed.StartsWith("DROP")
-                || trimmed.StartsWith("ALTER")
-                || trimmed.StartsWith("TRUNCATE");
-        }
-
-        // ========================================
-        // MÉTODOS PÚBLICOS PRINCIPALES
-        // ========================================
+        public IMongoCollection<BsonDocument> Col(string nombre) => _database.GetCollection<BsonDocument>(nombre);
 
         public bool TestConnection()
         {
             try
             {
-                using (var conn = OpenConnection(out _))
-                {
-                    return conn.State == ConnectionState.Open;
-                }
+                _database.RunCommand<BsonDocument>(new BsonDocument("ping", 1));
+                SetState(DbConnectionState.Master);
+                return true;
             }
             catch
             {
+                SetState(DbConnectionState.Disconnected);
                 return false;
             }
         }
+
         public string TestConnections()
         {
-            string resultado = "";
-
-            // Probar Primary
             try
             {
-                var conn = new MySqlConnection(_config.Primary.BuildConnectionString(_config.ConnectionTimeout));
-                conn.Open();
-                resultado += $"✅ Primary: Conectado a {_config.Primary.Server}\n";
-                conn.Close();
+                var info = _database.RunCommand<BsonDocument>(new BsonDocument("buildInfo", 1));
+                return $"✅ MongoDB {info["version"]}: conectado a {_config.Name}\n";
             }
             catch (Exception ex)
             {
-                resultado += $"❌ Primary ({_config.Primary.Server}): {ex.Message}\n";
+                return $"❌ MongoDB ({_config.ConnectionString}): {ex.Message}\n";
             }
-
-            
-
-            return resultado;
         }
 
-        public string TestConnectionDetailed()
+        public string TestConnectionDetailed() =>
+            TestConnection() ? $"✅ Conectado a MongoDB ({_config.Name})" : "❌ Sin conexión a MongoDB";
+
+        public string GetConnectionInfo() => _estado switch
+        {
+            DbConnectionState.Master => $"✓ Conectado a MongoDB ({_config.Name})",
+            DbConnectionState.Failover => "⚠ Conexión degradada",
+            _ => "✗ Sin conexión a la base de datos"
+        };
+
+        public void ForceReconnect() => TestConnection();
+
+        /// <summary>Envuelve cualquier operación para actualizar el indicador de conexión.</summary>
+        private T Ejecutar<T>(Func<T> op)
         {
             try
             {
-                using (var conn = OpenConnection(out bool isMaster))
-                {
-                    return $"✅ Conectado a: {(isMaster ? "MAESTRO" : "ESCLAVO")} - {conn.ServerVersion}";
-                }
+                var r = op();
+                SetState(DbConnectionState.Master);
+                return r;
             }
-            catch (Exception ex)
+            catch (TimeoutException ex)
             {
-                return $"❌ Error: {ex.Message}";
+                SetState(DbConnectionState.Disconnected);
+                throw new InvalidOperationException(
+                    "No se pudo conectar a MongoDB.\n\nVerifica que el contenedor esté activo " +
+                    "(scripts\\mongo-podman.ps1).\n\n" + ex.Message, ex);
             }
         }
 
-        public int ExecuteNonQuery(string sql, params MySqlParameter[] parameters)
-        {
-            using (var conn = OpenConnection(out bool isMaster))
+        // ============================================================
+        // CONSULTAS
+        // ============================================================
+
+        public List<BsonDocument> FindDocs(string coleccion, string filtro = "{}", string orden = null,
+            int limite = 0, params object[] args) =>
+            Ejecutar(() =>
             {
-                if (IsWriteOperation(sql) && !isMaster && !_config.AllowWritesOnFailover)
-                {
-                    throw new InvalidOperationException(
-                        "⚠️ OPERACIÓN BLOQUEADA\n\n" +
-                        "Estás conectado a una base de datos en modo solo-lectura (esclavo).\n" +
-                        "No se pueden registrar ventas, compras ni cambios en este momento.\n\n" +
-                        "Espera a que el servidor principal vuelva a estar disponible.");
-                }
+                var f = Col(coleccion).Find(Mql.Doc(filtro, args));
+                if (orden != null) f = f.Sort(Mql.Doc(orden));
+                if (limite > 0) f = f.Limit(limite);
+                return f.ToList();
+            });
 
-                using (var cmd = new MySqlCommand(sql, conn))
-                {
-                    if (parameters != null && parameters.Length > 0)
-                        cmd.Parameters.AddRange(parameters);
-                    return cmd.ExecuteNonQuery();
-                }
-            }
-        }
+        public DataTable Find(string coleccion, string filtro = "{}", string orden = null, int limite = 0,
+            params object[] args) =>
+            ToDataTable(FindDocs(coleccion, filtro, orden, limite, args));
 
-        public object ExecuteScalar(string sql, params MySqlParameter[] parameters)
-        {
-            using (var conn = OpenConnection(out bool isMaster))
+        public BsonDocument FindOne(string coleccion, string filtro, params object[] args) =>
+            Ejecutar(() => Col(coleccion).Find(Mql.Doc(filtro, args)).FirstOrDefault());
+
+        public long Count(string coleccion, string filtro = "{}", params object[] args) =>
+            Ejecutar(() => Col(coleccion).CountDocuments(Mql.Doc(filtro, args)));
+
+        /// <summary>
+        /// Ejecuta un pipeline de agregación escrito en JSON (sintaxis mongosh).
+        /// Los parámetros se referencian como @0, @1, ... y se serializan de forma segura.
+        /// </summary>
+        public List<BsonDocument> AggregateDocs(string coleccion, string pipeline, params object[] args) =>
+            Ejecutar(() =>
             {
-                if (IsWriteOperation(sql) && !isMaster && !_config.AllowWritesOnFailover)
-                {
-                    throw new InvalidOperationException(
-                        "Operación de escritura bloqueada en servidor esclavo.");
-                }
+                var etapas = Mql.Array(pipeline, args).Select(e => e.AsBsonDocument).ToList();
+                return Col(coleccion).Aggregate<BsonDocument>(etapas).ToList();
+            });
 
-                using (var cmd = new MySqlCommand(sql, conn))
-                {
-                    if (parameters != null && parameters.Length > 0)
-                        cmd.Parameters.AddRange(parameters);
-                    return cmd.ExecuteScalar();
-                }
-            }
+        public DataTable Aggregate(string coleccion, string pipeline, params object[] args) =>
+            ToDataTable(AggregateDocs(coleccion, pipeline, args));
+
+        /// <summary>Primer valor del primer documento de una agregación (equivale a ExecuteScalar).</summary>
+        public object Scalar(string coleccion, string pipeline, params object[] args)
+        {
+            var doc = AggregateDocs(coleccion, pipeline, args).FirstOrDefault();
+            if (doc == null) return null;
+            var el = doc.Elements.FirstOrDefault(e => e.Name != "_id");
+            return el.Name == null ? null : ToNet(el.Value);
         }
 
-        public DataTable ExecuteQuery(string sql, params MySqlParameter[] parameters)
+        // ============================================================
+        // ESCRITURA
+        // ============================================================
+
+        public void Insert(string coleccion, BsonDocument doc) => Ejecutar(() => { Col(coleccion).InsertOne(doc); return 0; });
+
+        public long Update(string coleccion, string filtro, string cambios, params object[] args) =>
+            Ejecutar(() => Col(coleccion).UpdateOne(Mql.Doc(filtro, args), Mql.Doc(cambios, args)).ModifiedCount);
+
+        public long UpdateMany(string coleccion, string filtro, string cambios, params object[] args) =>
+            Ejecutar(() => Col(coleccion).UpdateMany(Mql.Doc(filtro, args), Mql.Doc(cambios, args)).ModifiedCount);
+
+        public long Delete(string coleccion, string filtro, params object[] args) =>
+            Ejecutar(() => Col(coleccion).DeleteMany(Mql.Doc(filtro, args)).DeletedCount);
+
+        /// <summary>Reemplazo de AUTO_INCREMENT: contador atómico en la colección "contadores".</summary>
+        public int SiguienteId(string coleccion, IClientSessionHandle session = null)
         {
-            using (var conn = OpenConnection(out bool _))
+            var filtro = new BsonDocument("_id", coleccion);
+            var update = new BsonDocument("$inc", new BsonDocument("seq", 1));
+            var opciones = new FindOneAndUpdateOptions<BsonDocument>
             {
-                var dt = new DataTable();
-                using (var cmd = new MySqlCommand(sql, conn))
-                {
-                    if (parameters != null && parameters.Length > 0)
-                        cmd.Parameters.AddRange(parameters);
-                    using (var adapter = new MySqlDataAdapter(cmd))
-                        adapter.Fill(dt);
-                }
-                return dt;
-            }
+                IsUpsert = true,
+                ReturnDocument = ReturnDocument.After
+            };
+            var col = Col("contadores");
+            var doc = session == null
+                ? Ejecutar(() => col.FindOneAndUpdate(filtro, update, opciones))
+                : col.FindOneAndUpdate(session, filtro, update, opciones);
+            return doc["seq"].ToInt32();
         }
 
-        public long GetLastInsertId()
-        {
-            object result = ExecuteScalar("SELECT LAST_INSERT_ID()");
-            return result != null ? Convert.ToInt64(result) : 0;
-        }
+        public TransaccionScope AbrirTransaccion() =>
+            Ejecutar(() => new TransaccionScope(this, _client.StartSession()));
 
-        public TransaccionScope AbrirTransaccion()
-        {
-            var conn = OpenConnection(out bool isMaster);
-            var trans = conn.BeginTransaction();
-            return new TransaccionScope(conn, trans);
-        }
-
-        // ========================================
-        // MÉTODO DE AUDITORÍA
-        // ========================================
+        // ============================================================
+        // AUDITORÍA (reemplaza a los triggers trg_*_insert / trg_*_update)
+        // ============================================================
 
         public void RegistrarAuditoria(
             int empleadoId,
@@ -417,70 +303,194 @@ namespace SistemaTienda
             string registroAfectadoId,
             string valorAnterior,
             string valorNuevo,
-            string ipAddress = null)
+            string ipAddress = null,
+            IClientSessionHandle session = null)
         {
             try
             {
                 string usuario = "SYSTEM";
                 if (empleadoId > 0)
                 {
-                    object u = ExecuteScalar(
-                        "SELECT usuario FROM empleado WHERE id_empleado = @id",
-                        new MySqlParameter("@id", empleadoId));
-                    if (u != null && u != DBNull.Value)
-                        usuario = u.ToString();
+                    var filtro = new BsonDocument("_id", empleadoId);
+                    var emp = session == null
+                        ? Col("empleado").Find(filtro).FirstOrDefault()
+                        : Col("empleado").Find(session, filtro).FirstOrDefault();
+                    if (emp != null && emp.Contains("usuario")) usuario = emp["usuario"].AsString;
                 }
 
-                ExecuteNonQuery(
-                    @"INSERT INTO auditoria
-                        (fecha_hora, usuario_id, usuario, accion, tabla_afectada,
-                         registro_afectado_id, valor_anterior, valor_nuevo, ip_address)
-                      VALUES
-                        (NOW(), @emp, @usr, @acc, @tabla, @reg, @va, @vn, @ip)",
-                    new MySqlParameter("@emp", empleadoId),
-                    new MySqlParameter("@usr", usuario),
-                    new MySqlParameter("@acc", accion),
-                    new MySqlParameter("@tabla", (object)tablaAfectada ?? DBNull.Value),
-                    new MySqlParameter("@reg", (object)registroAfectadoId ?? DBNull.Value),
-                    new MySqlParameter("@va", (object)valorAnterior ?? DBNull.Value),
-                    new MySqlParameter("@vn", (object)valorNuevo ?? DBNull.Value),
-                    new MySqlParameter("@ip", ipAddress ?? "127.0.0.1"));
+                int id = SiguienteId("auditoria", session);
+                var doc = new BsonDocument
+                {
+                    { "_id", id },
+                    { "id_auditoria", id },
+                    { "fecha_hora", Mql.Ahora },
+                    { "usuario_id", empleadoId },
+                    { "usuario", usuario },
+                    { "accion", accion },
+                    { "tabla_afectada", (BsonValue)tablaAfectada ?? BsonNull.Value },
+                    { "registro_afectado_id", (BsonValue)registroAfectadoId ?? BsonNull.Value },
+                    { "valor_anterior", (BsonValue)valorAnterior ?? BsonNull.Value },
+                    { "valor_nuevo", (BsonValue)valorNuevo ?? BsonNull.Value },
+                    { "ip_address", ipAddress ?? "127.0.0.1" }
+                };
+                if (session == null) Col("auditoria").InsertOne(doc);
+                else Col("auditoria").InsertOne(session, doc);
             }
             catch (Exception ex)
             {
+                if (session != null) throw;
                 System.Diagnostics.Debug.WriteLine($"[Auditoria] {ex.Message}");
             }
         }
 
-        // ========================================
-        // MÉTODOS DE INFO Y UTILIDADES
-        // ========================================
+        /// <summary>Auditoría con el empleado de la sesión actual (lo que hacía @empleado_actual_id).</summary>
+        public void Auditar(string accion, string tabla, object registroId, string anterior, string nuevo) =>
+            RegistrarAuditoria(SesionActual.IdEmpleado, accion, tabla, registroId?.ToString(), anterior, nuevo);
 
-        public string GetConnectionInfo()
+        // ============================================================
+        // CONVERSIÓN BSON -> DataTable
+        // ============================================================
+
+        public static object ToNet(BsonValue v)
         {
-            lock (_stateLock)
+            if (v == null || v.IsBsonNull || v.IsBsonUndefined) return DBNull.Value;
+            switch (v.BsonType)
             {
-                if (_config == null) return "Sin inicializar";
-                switch (_currentState)
+                case BsonType.Decimal128: return (decimal)v.AsDecimal128;
+                case BsonType.Double: return Convert.ToDecimal(v.AsDouble);
+                case BsonType.Int32: return v.AsInt32;
+                case BsonType.Int64: return v.AsInt64;
+                case BsonType.Boolean: return v.AsBoolean;
+                case BsonType.String: return v.AsString;
+                case BsonType.DateTime: return Mql.ALocal(v.ToUniversalTime());
+                case BsonType.ObjectId: return v.AsObjectId.ToString();
+                case BsonType.Array:
+                    return string.Join(", ", v.AsBsonArray.Select(x => ToNet(x)?.ToString()));
+                default: return v.ToString();
+            }
+        }
+
+        private static Type TipoNet(BsonType t) => t switch
+        {
+            BsonType.Decimal128 or BsonType.Double => typeof(decimal),
+            BsonType.Int32 => typeof(int),
+            BsonType.Int64 => typeof(long),
+            BsonType.Boolean => typeof(bool),
+            BsonType.DateTime => typeof(DateTime),
+            _ => typeof(string)
+        };
+
+        private static Type Combinar(Type a, Type b)
+        {
+            if (a == null) return b;
+            if (b == null || a == b) return a;
+            var numericos = new[] { typeof(int), typeof(long), typeof(decimal) };
+            if (numericos.Contains(a) && numericos.Contains(b))
+                return Array.IndexOf(numericos, a) > Array.IndexOf(numericos, b) ? a : b;
+            return typeof(object);
+        }
+
+        /// <summary>
+        /// Convierte documentos a DataTable (los DataGrid y el código existente trabajan con DataTable).
+        /// _id se omite: cada documento conserva su columna de llave original.
+        /// </summary>
+        public static DataTable ToDataTable(IEnumerable<BsonDocument> docs, params string[] columnas)
+        {
+            var lista = docs.ToList();
+            var tipos = new Dictionary<string, Type>();
+            var orden = new List<string>(columnas);
+            foreach (var c in columnas) tipos[c] = null;
+
+            foreach (var d in lista)
+                foreach (var el in d.Elements)
                 {
-                    case DbConnectionState.Master:
-                        return $"✓ Conectado al maestro ({_config.Primary.Server})";
-                    case DbConnectionState.Failover:
-                        return $"⚠ En respaldo ({_config.Failover?.Server}) — solo lectura";
-                    case DbConnectionState.Disconnected:
-                        return "✗ Sin conexión a la base de datos";
-                    default:
-                        return "Desconocido";
+                    if (el.Name == "_id") continue;
+                    if (!tipos.ContainsKey(el.Name)) { tipos[el.Name] = null; orden.Add(el.Name); }
+                    if (!el.Value.IsBsonNull)
+                        tipos[el.Name] = Combinar(tipos[el.Name], TipoNet(el.Value.BsonType));
                 }
+
+            var dt = new DataTable();
+            foreach (var c in orden) dt.Columns.Add(c, tipos[c] ?? typeof(object));
+
+            foreach (var d in lista)
+            {
+                var row = dt.NewRow();
+                foreach (var c in orden)
+                {
+                    if (!d.TryGetValue(c, out var v)) continue;
+                    object valor = ToNet(v);
+                    var tipo = dt.Columns[c].DataType;
+                    if (valor != DBNull.Value && tipo != typeof(object) && valor.GetType() != tipo)
+                        valor = Convert.ChangeType(valor, tipo);
+                    row[c] = valor;
+                }
+                dt.Rows.Add(row);
+            }
+            return dt;
+        }
+    }
+
+    /// <summary>
+    /// Helpers para escribir consultas MQL como texto con parámetros (@0, @1, ...),
+    /// al estilo de los comandos SQL parametrizados que usaba la aplicación.
+    /// </summary>
+    public static class Mql
+    {
+        private static readonly Regex Parametro = new Regex(@"@(\d+)", RegexOptions.Compiled);
+        private static readonly JsonWriterSettings Shell = new JsonWriterSettings { OutputMode = JsonOutputMode.Shell };
+
+        /// <summary>
+        /// MySQL guardaba DATETIME sin zona horaria. Para conservar ese comportamiento,
+        /// las fechas se guardan con la hora local "tal cual", marcada como UTC.
+        /// </summary>
+        public static DateTime Ahora => DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Utc);
+        public static DateTime Hoy => DateTime.SpecifyKind(DateTime.Today, DateTimeKind.Utc);
+        public static DateTime AFecha(DateTime d) => DateTime.SpecifyKind(d, DateTimeKind.Utc);
+        public static DateTime ALocal(DateTime d) => DateTime.SpecifyKind(d, DateTimeKind.Unspecified);
+
+        public static BsonValue Valor(object o)
+        {
+            switch (o)
+            {
+                case null: return BsonNull.Value;
+                case DBNull _: return BsonNull.Value;
+                case BsonValue b: return b;
+                case DateTime d: return new BsonDateTime(AFecha(d));
+                case decimal m: return new BsonDecimal128(m);
+                case double db: return new BsonDecimal128(Convert.ToDecimal(db));
+                case float f: return new BsonDecimal128(Convert.ToDecimal(f));
+                case short s: return new BsonInt32(s);
+                case byte by: return new BsonInt32(by);
+                case string str: return new BsonString(str);
+                case IEnumerable e:
+                    var arr = new BsonArray();
+                    foreach (var x in e) arr.Add(Valor(x));
+                    return arr;
+                default: return BsonValue.Create(o);
             }
         }
 
-        public void ForceReconnect()
+        private static string Sustituir(string json, object[] args)
         {
-            lock (_stateLock)
+            if (args == null || args.Length == 0) return json;
+            return Parametro.Replace(json, m =>
             {
-                _lastPrimaryAttempt = DateTime.MinValue;
-            }
+                int i = int.Parse(m.Groups[1].Value);
+                // { "v" : <valor> }  ->  <valor>
+                string s = new BsonDocument("v", Valor(args[i])).ToJson(Shell);
+                const string prefijo = "{ \"v\" : ";
+                return s.Substring(prefijo.Length, s.Length - prefijo.Length - 2);
+            });
         }
+
+        public static BsonDocument Doc(string json, params object[] args) =>
+            BsonDocument.Parse(Sustituir(json ?? "{}", args));
+
+        public static BsonArray Array(string json, params object[] args) =>
+            BsonSerializer.Deserialize<BsonArray>(Sustituir(json, args));
+
+        /// <summary>Escapa texto para usarlo dentro de $regex (equivale a LIKE '%texto%').</summary>
+        public static string Like(string texto) => Regex.Escape(texto ?? "");
     }
 }

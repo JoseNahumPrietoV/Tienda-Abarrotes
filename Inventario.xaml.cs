@@ -1,4 +1,4 @@
-﻿using MySqlConnector;
+﻿using MongoDB.Bson;
 using SistemaTienda;
 using System;
 using System.Collections.Generic;
@@ -75,26 +75,12 @@ namespace TiendaAbarrotes
                 productosCompletos = new List<InventarioItem>();
                 var db = new DatabaseManager();
 
-                string query = @"SELECT 
-                        p.codigo_barras,
-                        p.nombre,
-                        p.descripcion,
-                        p.marca,
-                        p.presentacion,
-                        p.unidad_medida,
-                        c.nombre as categoria,
-                        p.categoria_id,
-                        p.precio_compra,
-                        p.precio_venta,
-                        p.stock_actual,
-                        p.stock_minimo,
-                        p.stock_maximo
-                    FROM producto p
-                    LEFT JOIN categoria c ON p.categoria_id = c.id_categoria
-                    WHERE p.estatus = 'Activo'
-                    ORDER BY p.nombre";
-
-                var dataTable = db.ExecuteQuery(query);
+                var dataTable = db.Aggregate("producto", @"[
+                    { $match: { estatus: 'Activo' } },
+                    { $lookup: { from: 'categoria', localField: 'categoria_id', foreignField: '_id', as: 'c' } },
+                    { $set: { categoria: { $ifNull: [ { $first: '$c.nombre' }, null ] } } },
+                    { $unset: 'c' },
+                    { $sort: { nombre: 1 } } ]");
 
                 foreach (DataRow row in dataTable.Rows)
                 {
@@ -203,8 +189,7 @@ namespace TiendaAbarrotes
                 cmbFiltroCategoria.Items.Add("Todas las categorías");
 
                 var db = new DatabaseManager();
-                string query = "SELECT nombre FROM categoria ORDER BY nombre";
-                var dataTable = db.ExecuteQuery(query);
+                var dataTable = db.Find("categoria", "{}", "{ nombre: 1 }");
 
                 foreach (DataRow row in dataTable.Rows)
                 {
@@ -581,9 +566,7 @@ namespace TiendaAbarrotes
             try
             {
                 var db = new DatabaseManager();
-                string estadoActual = db.ExecuteScalar(
-                    "SELECT estatus FROM producto WHERE codigo_barras = @c",
-                    new MySqlParameter("@c", codigo))?.ToString() ?? "Activo";
+                string estadoActual = db.FindOne("producto", "{ _id: @0 }", codigo)?["estatus"].AsString ?? "Activo";
 
                 string nuevoEstado = (estadoActual == "Activo") ? "Inactivo" : "Activo";
 
@@ -592,10 +575,7 @@ namespace TiendaAbarrotes
                     "Confirmar", MessageBoxButton.YesNo, MessageBoxImage.Question);
                 if (resp != MessageBoxResult.Yes) return;
 
-                db.ExecuteNonQuery(
-                    "UPDATE producto SET estatus = @e WHERE codigo_barras = @c",
-                    new MySqlParameter("@e", nuevoEstado),
-                    new MySqlParameter("@c", codigo));
+                db.Update("producto", "{ _id: @0 }", "{ $set: { estatus: @1 } }", codigo, nuevoEstado);
 
                 db.RegistrarAuditoria(
                     SesionActual.IdEmpleado, "UPDATE", "producto",

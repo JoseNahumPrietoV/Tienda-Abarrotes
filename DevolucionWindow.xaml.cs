@@ -1,4 +1,4 @@
-﻿using MySqlConnector;
+﻿using MongoDB.Bson;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -55,14 +55,13 @@ namespace SistemaTienda
 
             try
             {
-                string sqlVenta = @"
-                    SELECT v.*, e.nombre as nombre_cajero, e.apellido_paterno
-                    FROM venta v
-                    INNER JOIN empleado e ON v.empleado_id = e.id_empleado
-                    WHERE v.folio_venta = @folio";
-
-                MySqlParameter[] parametros = { new MySqlParameter("@folio", folio) };
-                dtVenta = db.ExecuteQuery(sqlVenta, parametros);
+                int folioNum = Convert.ToInt32(folio);
+                dtVenta = db.Aggregate("venta", @"[
+                    { $match: { _id: @0 } },
+                    { $lookup: { from: 'empleado', localField: 'empleado_id', foreignField: '_id', as: 'e' } },
+                    { $unwind: '$e' },
+                    { $set: { nombre_cajero: '$e.nombre', apellido_paterno: '$e.apellido_paterno' } },
+                    { $unset: 'e' } ]", folioNum);
 
                 if (dtVenta.Rows.Count == 0)
                 {
@@ -81,21 +80,13 @@ namespace SistemaTienda
                     return;
                 }
 
-                string sqlProductos = @"
-                    SELECT 
-                        dv.folio_venta,
-                        dv.producto_id,
-                        dv.cantidad,
-                        dv.precio_unitario,
-                        dv.subtotal,
-                        dv.total,
-                        p.nombre
-                    FROM detalle_venta dv
-                    INNER JOIN producto p ON dv.producto_id = p.codigo_barras
-                    WHERE dv.folio_venta = @folio
-                    ORDER BY dv.producto_id";
-
-                dtProductosVenta = db.ExecuteQuery(sqlProductos, parametros);
+                dtProductosVenta = db.Aggregate("detalle_venta", @"[
+                    { $match: { folio_venta: @0 } },
+                    { $lookup: { from: 'producto', localField: 'producto_id', foreignField: '_id', as: 'p' } },
+                    { $unwind: '$p' },
+                    { $sort: { producto_id: 1 } },
+                    { $project: { _id: 0, folio_venta: 1, producto_id: 1, cantidad: 1, precio_unitario: 1,
+                                  subtotal: 1, total: 1, nombre: '$p.nombre' } } ]", folioNum);
 
                 if (dtProductosVenta.Rows.Count == 0)
                 {
@@ -330,19 +321,10 @@ namespace SistemaTienda
 
                 try
                 {
-                    string sql = @"
-                        SELECT id_empleado, nombre, apellido_paterno, rol 
-                        FROM empleado 
-                        WHERE id_empleado = @id 
-                        AND contraseña = @password 
-                        AND estado_empleado = 'Activo'";
-
-                    MySqlParameter[] parametros = {
-                        new MySqlParameter("@id", txtIdEmpleado.Text),
-                        new MySqlParameter("@password", txtPassword.Password)
-                    };
-
-                    var dt = db.ExecuteQuery(sql, parametros);
+                    int.TryParse(txtIdEmpleado.Text.Trim(), out int idAutoriza);
+                    var dt = db.Find("empleado",
+                        "{ _id: @0, 'contraseña': @1, estado_empleado: 'Activo' }", null, 0,
+                        idAutoriza, txtPassword.Password);
 
                     if (dt.Rows.Count == 0)
                     {
@@ -423,43 +405,12 @@ namespace SistemaTienda
             {
                 string folioDevolucion = $"DEV-{DateTime.Now:yyyyMMddHHmmss}";
 
-                var cmdDevolucion = scope.CrearComando();
-                cmdDevolucion.CommandText = @"
-                    INSERT INTO devolucion (
-                        folio_devolucion, folio_venta_original, fecha_hora, turno,
-                        empleado_proceso_id, empleado_autorizo_id, monto_devuelto,
-                        metodo_devolucion, motivo, estado, tipo_operacion
-                    ) VALUES (
-                        @folio_dev, @folio_venta, NOW(), @turno,
-                        @empleado_proceso, @empleado_autoriza, @monto,
-                        @metodo, @motivo, 'Procesada', 'Reembolso'
-                    )";
-                cmdDevolucion.Parameters.AddWithValue("@folio_dev", folioDevolucion);
-                cmdDevolucion.Parameters.AddWithValue("@folio_venta", Convert.ToInt32(txtFolioVenta.Text));
-                cmdDevolucion.Parameters.AddWithValue("@turno", SesionActual.Turno);
-                cmdDevolucion.Parameters.AddWithValue("@empleado_proceso", SesionActual.IdEmpleado);
-                cmdDevolucion.Parameters.AddWithValue("@empleado_autoriza", empleadoAutorizaId);
-                cmdDevolucion.Parameters.AddWithValue("@monto", montoDevolver);
-                cmdDevolucion.Parameters.AddWithValue("@metodo", metodoDevolucion);
-                cmdDevolucion.Parameters.AddWithValue("@motivo", motivo);
-                cmdDevolucion.ExecuteNonQuery();
+                InsertarDevolucion(scope, folioDevolucion, Convert.ToInt32(txtFolioVenta.Text),
+                    montoDevolver, metodoDevolucion, motivo, "Reembolso");
 
                 foreach (var producto in productosSeleccionados)
-                {
-                    var cmdDetalle = scope.CrearComando();
-                    cmdDetalle.CommandText = @"
-                        INSERT INTO detalle_devolucion (
-                            folio_devolucion, producto_id, cantidad, precio_unitario, monto
-                        ) VALUES (
-                            @folio, @producto_id, @cantidad, @precio, @monto
-                        )";
-                    cmdDetalle.Parameters.AddWithValue("@folio", folioDevolucion);
-                    cmdDetalle.Parameters.AddWithValue("@producto_id", producto.ProductoId);
-                    cmdDetalle.Parameters.AddWithValue("@cantidad", producto.Cantidad);
-                    cmdDetalle.Parameters.AddWithValue("@precio", producto.PrecioUnitario);
-                    cmdDetalle.Parameters.AddWithValue("@monto", producto.Subtotal);
-                    cmdDetalle.ExecuteNonQuery();
-                }
+                    InsertarDetalleDevolucion(scope, folioDevolucion, producto.ProductoId,
+                        producto.Cantidad, producto.PrecioUnitario, producto.Subtotal);
 
                 scope.Commit();
 
@@ -480,6 +431,46 @@ namespace SistemaTienda
                 MessageBox.Show($"❌ Error al procesar reembolso:\n\n{ex.Message}", "Error",
                     MessageBoxButton.OK, MessageBoxImage.Error);
             }
+        }
+
+        // Inserta la devolución y su auditoría (antes: trigger trg_devolucion_insert)
+        private void InsertarDevolucion(TransaccionScope scope, string folioDevolucion, int folioVenta,
+            decimal monto, string metodo, string motivo, string tipoOperacion)
+        {
+            scope.Insert("devolucion", new BsonDocument
+            {
+                { "_id", folioDevolucion },
+                { "folio_devolucion", folioDevolucion },
+                { "folio_venta_original", folioVenta },
+                { "fecha_hora", Mql.Ahora },
+                { "turno", SesionActual.Turno },
+                { "empleado_proceso_id", SesionActual.IdEmpleado },
+                { "empleado_autorizo_id", empleadoAutorizaId },
+                { "monto_devuelto", monto },
+                { "metodo_devolucion", metodo },
+                { "motivo", motivo },
+                { "estado", "Procesada" },
+                { "tipo_operacion", tipoOperacion },
+                { "producto_reemplazo_id", BsonNull.Value }
+            });
+            scope.Auditar("INSERT", "devolucion", folioDevolucion, null,
+                $"Devolución procesada | Venta: {folioVenta} | Monto: ${monto:0.00} | Tipo: {tipoOperacion}",
+                SesionActual.IdEmpleado);
+        }
+
+        // Inserta el detalle y regresa el stock (antes: trigger trg_restaurar_stock_devolucion)
+        private static void InsertarDetalleDevolucion(TransaccionScope scope, string folioDevolucion,
+            string productoId, int cantidad, decimal precio, decimal monto)
+        {
+            scope.Insert("detalle_devolucion", new BsonDocument
+            {
+                { "folio_devolucion", folioDevolucion },
+                { "producto_id", productoId },
+                { "cantidad", cantidad },
+                { "precio_unitario", precio },
+                { "monto", monto }
+            });
+            scope.Update("producto", "{ _id: @0 }", "{ $inc: { stock_actual: @1 } }", productoId, cantidad);
         }
 
         private void ProcesarCambio()
@@ -520,54 +511,18 @@ namespace SistemaTienda
 
                 string folioDevolucion = $"DEV-{DateTime.Now:yyyyMMddHHmmss}";
 
-                var cmdDevolucion = scope.CrearComando();
-                cmdDevolucion.CommandText = @"
-                    INSERT INTO devolucion (
-                        folio_devolucion, folio_venta_original, fecha_hora, turno,
-                        empleado_proceso_id, empleado_autorizo_id, monto_devuelto,
-                        metodo_devolucion, motivo, estado, tipo_operacion
-                    ) VALUES (
-                        @folio_dev, @folio_venta, NOW(), @turno,
-                        @empleado_proceso, @empleado_autoriza, @monto,
-                        @metodo, @motivo, 'Procesada', 'Cancelación'
-                    )";
-                cmdDevolucion.Parameters.AddWithValue("@folio_dev", folioDevolucion);
-                cmdDevolucion.Parameters.AddWithValue("@folio_venta", folioVenta);
-                cmdDevolucion.Parameters.AddWithValue("@turno", SesionActual.Turno);
-                cmdDevolucion.Parameters.AddWithValue("@empleado_proceso", SesionActual.IdEmpleado);
-                cmdDevolucion.Parameters.AddWithValue("@empleado_autoriza", empleadoAutorizaId);
-                cmdDevolucion.Parameters.AddWithValue("@monto", totalVenta);
-                cmdDevolucion.Parameters.AddWithValue("@metodo", metodoPagoOriginal);
-                cmdDevolucion.Parameters.AddWithValue("@motivo", motivo);
-                cmdDevolucion.ExecuteNonQuery();
+                InsertarDevolucion(scope, folioDevolucion, folioVenta,
+                    totalVenta, metodoPagoOriginal, motivo, "Cancelación");
 
                 if (dtProductosVenta != null && dtProductosVenta.Rows.Count > 0)
                 {
                     foreach (DataRow row in dtProductosVenta.Rows)
-                    {
-                        var cmdDetalle = scope.CrearComando();
-                        cmdDetalle.CommandText = @"
-                            INSERT INTO detalle_devolucion (
-                                folio_devolucion, producto_id, cantidad, precio_unitario, monto
-                            ) VALUES (
-                                @folio, @producto_id, @cantidad, @precio, @monto
-                            )";
-                        cmdDetalle.Parameters.AddWithValue("@folio", folioDevolucion);
-                        cmdDetalle.Parameters.AddWithValue("@producto_id", row["producto_id"].ToString());
-                        cmdDetalle.Parameters.AddWithValue("@cantidad", Convert.ToInt32(row["cantidad"]));
-                        cmdDetalle.Parameters.AddWithValue("@precio", Convert.ToDecimal(row["precio_unitario"]));
-                        cmdDetalle.Parameters.AddWithValue("@monto", Convert.ToDecimal(row["subtotal"]));
-                        cmdDetalle.ExecuteNonQuery();
-                    }
+                        InsertarDetalleDevolucion(scope, folioDevolucion, row["producto_id"].ToString(),
+                            Convert.ToInt32(row["cantidad"]), Convert.ToDecimal(row["precio_unitario"]),
+                            Convert.ToDecimal(row["subtotal"]));
                 }
 
-                var cmdCancelar = scope.CrearComando();
-                cmdCancelar.CommandText = @"
-                    UPDATE venta 
-                    SET estado = 'Cancelada'
-                    WHERE folio_venta = @folio";
-                cmdCancelar.Parameters.AddWithValue("@folio", folioVenta);
-                cmdCancelar.ExecuteNonQuery();
+                scope.Update("venta", "{ _id: @0 }", "{ $set: { estado: 'Cancelada' } }", folioVenta);
 
                 scope.Commit();
 

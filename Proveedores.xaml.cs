@@ -1,4 +1,4 @@
-﻿using MySqlConnector;
+﻿using MongoDB.Bson;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -48,15 +48,7 @@ namespace SistemaTienda
                 proveedoresOriginales.Clear();
                 var db = new DatabaseManager();
 
-                string sql = @"SELECT 
-                        id_proveedor, nombre_comercial, razon_social, rfc, 
-                        contacto_principal, telefono, email, calle, numero, 
-                        colonia, ciudad, estado_republica, codigo_postal, 
-                        categorias_surte, acepta_efectivo, acepta_credito, 
-                        acepta_tarjeta, plazo_credito_habitual, estado_proveedor
-                    FROM proveedor ORDER BY nombre_comercial";
-
-                var dataTable = db.ExecuteQuery(sql);
+                var dataTable = db.Find("proveedor", "{}", "{ nombre_comercial: 1 }");
 
                 foreach (DataRow row in dataTable.Rows)
                 {
@@ -216,8 +208,7 @@ namespace SistemaTienda
                 if (proveedor == null) return;
 
                 var db = new DatabaseManager();
-                string checkSql = "SELECT COUNT(*) FROM orden_compra WHERE proveedor_id = @id";
-                int comprasAsociadas = Convert.ToInt32(db.ExecuteScalar(checkSql, new MySqlParameter("@id", idProveedor)));
+                int comprasAsociadas = (int)db.Count("orden_compra", "{ proveedor_id: @0 }", idProveedor);
 
                 if (comprasAsociadas > 0)
                 {
@@ -231,8 +222,8 @@ namespace SistemaTienda
 
                 if (resultado == MessageBoxResult.Yes)
                 {
-                    string deleteSql = "DELETE FROM proveedor WHERE id_proveedor = @id";
-                    db.ExecuteNonQuery(deleteSql, new MySqlParameter("@id", idProveedor));
+                    db.Delete("proveedor", "{ _id: @0 }", idProveedor);
+                    db.Auditar("DELETE", "proveedor", idProveedor, $"Proveedor: {proveedor.NombreComercial}", null);
                     CargarProveedores();
                     TxtMensaje.Text = "✅ Proveedor eliminado correctamente";
                     TxtMensaje.Foreground = System.Windows.Media.Brushes.Green;

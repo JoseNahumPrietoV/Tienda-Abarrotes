@@ -1,4 +1,4 @@
-﻿using MySqlConnector;
+﻿using MongoDB.Bson;
 using OfficeOpenXml;
 using System;
 using System.Data;
@@ -64,25 +64,12 @@ namespace SistemaTienda
         {
             try
             {
-                string sqlVentas = @"
-                    SELECT 
-                        folio_venta,
-                        DATE_FORMAT(fecha_hora, '%H:%i') as hora,
-                        metodo_pago,
-                        total
-                    FROM venta
-                    WHERE empleado_id = @empleado_id
-                    AND turno = @turno
-                    AND DATE(fecha_hora) = CURDATE()
-                    AND estado = 'Completada'
-                    ORDER BY folio_venta";
-
-                MySqlParameter[] parametros = {
-                    new MySqlParameter("@empleado_id", SesionActual.IdEmpleado),
-                    new MySqlParameter("@turno", SesionActual.Turno)
-                };
-
-                DataTable dtVentas = db.ExecuteQuery(sqlVentas, parametros);
+                DataTable dtVentas = db.Aggregate("venta", @"[
+                    { $match: { empleado_id: @0, turno: @1, fecha_hora: { $gte: @2, $lt: @3 }, estado: 'Completada' } },
+                    { $sort: { folio_venta: 1 } },
+                    { $project: { _id: 0, folio_venta: 1, hora: { $dateToString: { date: '$fecha_hora', format: '%H:%M' } },
+                                  metodo_pago: 1, total: 1 } } ]",
+                    SesionActual.IdEmpleado, SesionActual.Turno, Mql.Hoy, Mql.Hoy.AddDays(1));
                 dgVentas.ItemsSource = dtVentas.DefaultView;
 
                 if (dtVentas.Rows.Count == 0)
@@ -135,27 +122,12 @@ namespace SistemaTienda
         {
             try
             {
-                string sql = @"
-                    SELECT 
-                        d.folio_devolucion,
-                        d.folio_venta_original,
-                        d.fecha_hora,
-                        d.tipo_operacion,
-                        d.metodo_devolucion,
-                        d.monto_devuelto,
-                        d.motivo
-                    FROM devolucion d
-                    WHERE d.empleado_proceso_id = @empleado_id
-                    AND d.turno = @turno
-                    AND DATE(d.fecha_hora) = CURDATE()
-                    ORDER BY d.fecha_hora DESC";
-
-                MySqlParameter[] parametros = {
-                    new MySqlParameter("@empleado_id", SesionActual.IdEmpleado),
-                    new MySqlParameter("@turno", SesionActual.Turno)
-                };
-
-                DataTable dtDevoluciones = db.ExecuteQuery(sql, parametros);
+DataTable dtDevoluciones = db.Aggregate("devolucion", @"[
+                    { $match: { empleado_proceso_id: @0, turno: @1, fecha_hora: { $gte: @2, $lt: @3 } } },
+                    { $sort: { fecha_hora: -1 } },
+                    { $project: { _id: 0, folio_devolucion: 1, folio_venta_original: 1, fecha_hora: 1, tipo_operacion: 1,
+                                  metodo_devolucion: 1, monto_devuelto: 1, motivo: 1 } } ]",
+                    SesionActual.IdEmpleado, SesionActual.Turno, Mql.Hoy, Mql.Hoy.AddDays(1));
                 dgDevoluciones.ItemsSource = dtDevoluciones.DefaultView;
 
                 // Calcular totales de devoluciones por método
@@ -497,36 +469,33 @@ namespace SistemaTienda
                 decimal totalVentas = ventasEfectivo + ventasTarjetaDebito + ventasTarjetaCredito + ventasTransferencia;
 
                 // Migrado a DatabaseManager - lee la conexión desde appsettings.json.
-                string sql = @"INSERT INTO corte_caja (
-                    fecha, turno, empleado_cajero_id, empleado_encargado_id,
-                    monto_inicial, ventas_efectivo, ventas_tarjeta_debito, 
-                    ventas_tarjeta_credito, ventas_transferencia,
-                    total_ventas, gastos_devoluciones, monto_esperado, monto_fisico_real,
-                    diferencia, justificacion_diferencia, estado
-                ) VALUES (
-                    CURDATE(), @turno, @empleado_id, @empleado_id,
-                    @monto_inicial, @ventas_efectivo, @ventas_tarjeta_debito,
-                    @ventas_tarjeta_credito, @ventas_transferencia,
-                    @total_ventas, @devoluciones, @monto_esperado, @monto_real,
-                    @diferencia, @justificacion, 'Pendiente Revisión'
-                );
-                SELECT LAST_INSERT_ID();";
+int idCorteNuevo = db.SiguienteId("corte_caja");
+                db.Insert("corte_caja", new BsonDocument
+                {
+                    { "_id", idCorteNuevo },
+                    { "id_corte", idCorteNuevo },
+                    { "fecha", Mql.Hoy },
+                    { "turno", SesionActual.Turno },
+                    { "empleado_cajero_id", SesionActual.IdEmpleado },
+                    { "empleado_encargado_id", SesionActual.IdEmpleado },
+                    { "monto_inicial", fondoInicial },
+                    { "ventas_efectivo", ventasEfectivo },
+                    { "ventas_tarjeta_debito", ventasTarjetaDebito },
+                    { "ventas_tarjeta_credito", ventasTarjetaCredito },
+                    { "ventas_transferencia", ventasTransferencia },
+                    { "total_ventas", totalVentas },
+                    { "gastos_devoluciones", totalDevoluciones },
+                    { "monto_esperado", montoEsperado },
+                    { "monto_fisico_real", efectivoReal },
+                    { "diferencia", diferencia },
+                    { "justificacion_diferencia", txtJustificacion.Text ?? "" },
+                    { "estado", "Pendiente Revisión" }
+                });
+                long idCorte = idCorteNuevo;
 
-                long idCorte = Convert.ToInt64(db.ExecuteScalar(sql,
-                    new MySqlParameter("@turno", SesionActual.Turno),
-                    new MySqlParameter("@empleado_id", SesionActual.IdEmpleado),
-                    new MySqlParameter("@monto_inicial", fondoInicial),
-                    new MySqlParameter("@ventas_efectivo", ventasEfectivo),
-                    new MySqlParameter("@ventas_tarjeta_debito", ventasTarjetaDebito),
-                    new MySqlParameter("@ventas_tarjeta_credito", ventasTarjetaCredito),
-                    new MySqlParameter("@ventas_transferencia", ventasTransferencia),
-                    new MySqlParameter("@total_ventas", totalVentas),
-                    new MySqlParameter("@devoluciones", totalDevoluciones),
-                    new MySqlParameter("@monto_esperado", montoEsperado),
-                    new MySqlParameter("@monto_real", efectivoReal),
-                    new MySqlParameter("@diferencia", diferencia),
-                    new MySqlParameter("@justificacion", txtJustificacion.Text ?? "")
-                ));
+                // Auditoría (antes: trigger trg_corte_caja_insert)
+                db.Auditar("INSERT", "corte_caja", idCorte, null,
+                    $"Corte de caja | Turno: {SesionActual.Turno} | Total ventas: ${totalVentas:0.00} | Diferencia: ${diferencia:0.00}");
 
                 MessageBox.Show("✅ Corte de caja guardado exitosamente\n\n" +
                                $"Total Ventas: {totalVentas:C2}\n" +

@@ -3,7 +3,7 @@ using System.Data;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using MySqlConnector;
+using MongoDB.Bson;
 
 namespace SistemaTienda
 {
@@ -42,8 +42,7 @@ namespace SistemaTienda
         {
             try
             {
-                var dt = db.ExecuteQuery(
-                    "SELECT id_categoria, nombre FROM categoria WHERE estado = 'Activo' ORDER BY nombre");
+                var dt = db.Find("categoria", "{ estado: 'Activo' }", "{ nombre: 1 }");
 
                 CmbCategorias.DisplayMemberPath = "nombre";
                 CmbCategorias.SelectedValuePath = "id_categoria";
@@ -117,58 +116,52 @@ namespace SistemaTienda
                 if (proveedorEditando == null)
                 {
                     // INSERT nuevo proveedor
-                    db.ExecuteNonQuery(@"
-                        INSERT INTO proveedor 
-                        (nombre_comercial, rfc, telefono, email, calle, ciudad, estado_republica, 
-                         codigo_postal, acepta_efectivo, acepta_credito, acepta_tarjeta, estado_proveedor)
-                        VALUES (@nombre, @rfc, @telefono, @email, @direccion, @ciudad, @estado,
-                                @cp, @efectivo, @credito, @tarjeta, @estado)",
-                        new MySqlParameter("@nombre", nombre),
-                        new MySqlParameter("@rfc", rfc),
-                        new MySqlParameter("@telefono", telefono),
-                        new MySqlParameter("@email", email),
-                        new MySqlParameter("@direccion", direccion),
-                        new MySqlParameter("@ciudad", ciudad),
-                        new MySqlParameter("@estado", estado),
-                        new MySqlParameter("@cp", cp),
-                        new MySqlParameter("@efectivo", efectivo),
-                        new MySqlParameter("@credito", credito),
-                        new MySqlParameter("@tarjeta", tarjeta),
-                        new MySqlParameter("@estado", estadoProveedor));
+                    int id = db.SiguienteId("proveedor");
+                    db.Insert("proveedor", new BsonDocument
+                    {
+                        { "_id", id },
+                        { "id_proveedor", id },
+                        { "nombre_comercial", nombre },
+                        { "razon_social", nombre },
+                        { "rfc", rfc },
+                        { "contacto_principal", BsonNull.Value },
+                        { "telefono", telefono },
+                        { "email", email },
+                        { "calle", direccion },
+                        { "numero", BsonNull.Value },
+                        { "colonia", BsonNull.Value },
+                        { "ciudad", ciudad },
+                        { "estado_republica", estado },
+                        { "codigo_postal", cp },
+                        { "categorias_surte", BsonNull.Value },
+                        { "acepta_efectivo", efectivo },
+                        { "acepta_credito", credito },
+                        { "acepta_tarjeta", tarjeta },
+                        { "plazo_credito_habitual", BsonNull.Value },
+                        { "estado_proveedor", estadoProveedor }
+                    });
+                    // Auditoría (antes: trigger trg_proveedor_insert)
+                    db.Auditar("INSERT", "proveedor", id, null, $"Proveedor creado: {nombre} | RFC: {rfc}");
 
                     MessageBox.Show("✅ Proveedor registrado correctamente.");
                 }
                 else
                 {
                     // UPDATE proveedor existente
-                    db.ExecuteNonQuery(@"
-                        UPDATE proveedor SET
-                            nombre_comercial = @nombre,
-                            rfc = @rfc,
-                            telefono = @telefono,
-                            email = @email,
-                            calle = @direccion,
-                            ciudad = @ciudad,
-                            estado_republica = @estado,
-                            codigo_postal = @cp,
-                            acepta_efectivo = @efectivo,
-                            acepta_credito = @credito,
-                            acepta_tarjeta = @tarjeta,
-                            estado_proveedor = @estado_proveedor
-                        WHERE id_proveedor = @id",
-                        new MySqlParameter("@nombre", nombre),
-                        new MySqlParameter("@rfc", rfc),
-                        new MySqlParameter("@telefono", telefono),
-                        new MySqlParameter("@email", email),
-                        new MySqlParameter("@direccion", direccion),
-                        new MySqlParameter("@ciudad", ciudad),
-                        new MySqlParameter("@estado", estado),
-                        new MySqlParameter("@cp", cp),
-                        new MySqlParameter("@efectivo", efectivo),
-                        new MySqlParameter("@credito", credito),
-                        new MySqlParameter("@tarjeta", tarjeta),
-                        new MySqlParameter("@estado_proveedor", estadoProveedor),
-                        new MySqlParameter("@id", proveedorEditando.IdProveedor));
+                    db.Update("proveedor", "{ _id: @0 }", @"{ $set: {
+                            nombre_comercial: @1, rfc: @2, telefono: @3, email: @4, calle: @5,
+                            ciudad: @6, estado_republica: @7, codigo_postal: @8,
+                            acepta_efectivo: @9, acepta_credito: @10, acepta_tarjeta: @11,
+                            estado_proveedor: @12 } }",
+                        proveedorEditando.IdProveedor, nombre, rfc, telefono, email, direccion,
+                        ciudad, estado, cp, efectivo, credito, tarjeta, estadoProveedor);
+
+                    // Auditoría (antes: trigger trg_proveedor_update)
+                    var p = proveedorEditando;
+                    if (p.NombreComercial != nombre || p.Rfc != rfc || p.Telefono != telefono || p.EstadoProveedor != estadoProveedor)
+                        db.Auditar("UPDATE", "proveedor", p.IdProveedor,
+                            $"Nombre: {p.NombreComercial} | Estado: {p.EstadoProveedor}",
+                            $"Nombre: {nombre} | Estado: {estadoProveedor}");
 
                     MessageBox.Show("✅ Proveedor actualizado correctamente.");
                 }

@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Windows;
 using System.Windows.Input;
-using MySqlConnector;
+using MongoDB.Bson;
 using BCrypt.Net;
 
 namespace SistemaTienda
@@ -23,7 +23,7 @@ namespace SistemaTienda
             {
                 MessageBox.Show(
                     "❌ Error al conectar con la base de datos.\n\n" +
-                    "Verifica que MySQL esté funcionando y que appsettings.json tenga las credenciales correctas.",
+                    "Verifica que MongoDB esté funcionando (scripts\\mongo-podman.ps1) y que appsettings.json tenga la cadena de conexión correcta.",
                     "Error de Conexión",
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
@@ -84,21 +84,9 @@ namespace SistemaTienda
 
             try
             {
-                string sql = @"SELECT
-                    id_empleado,
-                    nombre,
-                    apellido_paterno,
-                    apellido_materno,
-                    rol,
-                    turno,
-                    contraseña,
-                    estado_empleado
-                FROM empleado
-                WHERE usuario = @usuario
-                AND estado_empleado = 'Activo'";
-
-                var resultado = db.ExecuteQuery(sql,
-                    new MySqlParameter("@usuario", TxtUsuario.Text.Trim()));
+                var resultado = db.Find("empleado",
+                    "{ usuario: @0, estado_empleado: 'Activo' }", null, 0,
+                    TxtUsuario.Text.Trim());
 
                 if (resultado.Rows.Count > 0)
                 {
@@ -220,10 +208,8 @@ namespace SistemaTienda
             try
             {
                 string nuevoHash = BCrypt.Net.BCrypt.HashPassword(passwordPlano, workFactor: 12);  // ← Nombre completo
-                db.ExecuteNonQuery(
-                    "UPDATE empleado SET contraseña = @hash WHERE usuario = @usuario",
-                    new MySqlParameter("@hash", nuevoHash),
-                    new MySqlParameter("@usuario", TxtUsuario.Text.Trim()));
+                db.Update("empleado", "{ usuario: @1 }", "{ $set: { 'contraseña': @0 } }",
+                    nuevoHash, TxtUsuario.Text.Trim());
 
                 System.Diagnostics.Debug.WriteLine(
                     $"[BCrypt] Contraseña migrada para usuario: {TxtUsuario.Text.Trim()}");
@@ -238,13 +224,13 @@ namespace SistemaTienda
         {
             try
             {
-                string sql = @"INSERT INTO acceso_sistema
-                    (fecha_hora, usuario_id, accion, ip_address)
-                    VALUES (NOW(), @usuario, @accion, '127.0.0.1')";
-
-                db.ExecuteNonQuery(sql,
-                    new MySqlParameter("@usuario", idEmpleado),
-                    new MySqlParameter("@accion", accion));
+                db.Insert("acceso_sistema", new BsonDocument
+                {
+                    { "fecha_hora", Mql.Ahora },
+                    { "usuario_id", idEmpleado },
+                    { "accion", accion },
+                    { "ip_address", "127.0.0.1" }
+                });
             }
             catch
             {

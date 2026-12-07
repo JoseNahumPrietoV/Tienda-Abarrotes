@@ -1,4 +1,4 @@
-﻿using MySqlConnector;
+﻿using MongoDB.Bson;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -58,15 +58,7 @@ namespace SistemaTienda
                 empleadosOriginales.Clear();
                 var db = new DatabaseManager();
 
-                string sql = @"SELECT
-                    id_empleado, nombre, apellido_paterno, apellido_materno,
-                    rfc, fecha_nacimiento, telefono, email, calle, numero,
-                    colonia, ciudad, estado_republica, codigo_postal,
-                    fecha_contratacion, rol, turno, usuario, contraseña, estado_empleado
-                FROM empleado
-                ORDER BY nombre, apellido_paterno";
-
-                var dataTable = db.ExecuteQuery(sql);
+                var dataTable = db.Find("empleado", "{}", "{ nombre: 1, apellido_paterno: 1 }");
 
                 foreach (DataRow row in dataTable.Rows)
                 {
@@ -217,10 +209,12 @@ namespace SistemaTienda
                     string valorAnterior = $"Estado: {empleado.EstadoEmpleado}";
                     string valorNuevo = $"Estado: {nuevoEstado}";
 
-                    db.ExecuteNonQuery(
-                        "UPDATE empleado SET estado_empleado = @estado WHERE id_empleado = @id",
-                        new MySqlParameter("@estado", nuevoEstado),
-                        new MySqlParameter("@id", idEmpleado));
+                    db.Update("empleado", "{ _id: @0 }", "{ $set: { estado_empleado: @1 } }", idEmpleado, nuevoEstado);
+
+                    // Auditoría (antes: trigger trg_empleado_update)
+                    db.Auditar("UPDATE", "empleado", idEmpleado,
+                        $"Rol: {empleado.Rol} | Estado: {empleado.EstadoEmpleado} | Turno: {empleado.Turno}",
+                        $"Rol: {empleado.Rol} | Estado: {nuevoEstado} | Turno: {empleado.Turno}");
 
                     CargarEmpleados();
                     TxtMensaje.Text = $"✅ Empleado {(nuevoEstado == "Activo" ? "activado" : "desactivado")} correctamente";
@@ -498,94 +492,75 @@ namespace SistemaTienda
                                                $"Rol: {rol}, Turno: {turno}, " +
                                                $"Usuario: {txtUsuario.Text.Trim()}, Estado: {nuevoEstado}";
 
-                        string sql = @"UPDATE empleado SET
-                            nombre = @nombre,
-                            apellido_paterno = @apellido_paterno,
-                            apellido_materno = @apellido_materno,
-                            rfc = @rfc,
-                            fecha_nacimiento = @fecha_nacimiento,
-                            telefono = @telefono,
-                            email = @email,
-                            calle = @calle,
-                            numero = @numero,
-                            colonia = @colonia,
-                            ciudad = @ciudad,
-                            estado_republica = @estado_rep,
-                            codigo_postal = @cp,
-                            fecha_contratacion = @fecha_contratacion,
-                            rol = @rol,
-                            turno = @turno,
-                            usuario = @usuario,
-                            estado_empleado = @estado_empleado";
-
-                        // Solo actualizamos contraseña si se proporcionó una nueva
-                        if (cambioPassword) sql += ", contraseña = @password";
-                        sql += " WHERE id_empleado = @id";
-
-                        var parameters = new List<MySqlParameter>
+                        var cambios = new BsonDocument
                         {
-                            new MySqlParameter("@nombre",             txtNombre.Text.Trim()),
-                            new MySqlParameter("@apellido_paterno",   txtApellidoPaterno.Text.Trim()),
-                            new MySqlParameter("@apellido_materno",   NullOrValue(txtApellidoMaterno.Text)),
-                            new MySqlParameter("@rfc",                txtRFC.Text.Trim().ToUpper()),
-                            new MySqlParameter("@fecha_nacimiento",   dpFechaNac.SelectedDate.Value.ToString("yyyy-MM-dd")),
-                            new MySqlParameter("@telefono",           NullOrValue(txtTelefono.Text)),
-                            new MySqlParameter("@email",              NullOrValue(txtEmail.Text)),
-                            new MySqlParameter("@calle",              NullOrValue(txtCalle.Text)),
-                            new MySqlParameter("@numero",             NullOrValue(txtNumero.Text)),
-                            new MySqlParameter("@colonia",            NullOrValue(txtColonia.Text)),
-                            new MySqlParameter("@ciudad",             NullOrValue(txtCiudad.Text)),
-                            new MySqlParameter("@estado_rep",         NullOrValue(txtEstado.Text)),
-                            new MySqlParameter("@cp",                 NullOrValue(txtCP.Text)),
-                            new MySqlParameter("@fecha_contratacion", dpFechaCont.SelectedDate.Value.ToString("yyyy-MM-dd")),
-                            new MySqlParameter("@rol",                rol),
-                            new MySqlParameter("@turno",              turno),
-                            new MySqlParameter("@usuario",            txtUsuario.Text.Trim()),
-                            new MySqlParameter("@estado_empleado",    nuevoEstado),
-                            new MySqlParameter("@id",                 empleado.IdEmpleado)
+                            { "nombre",             txtNombre.Text.Trim() },
+                            { "apellido_paterno",   txtApellidoPaterno.Text.Trim() },
+                            { "apellido_materno",   Mql.Valor(NullOrValue(txtApellidoMaterno.Text)) },
+                            { "rfc",                txtRFC.Text.Trim().ToUpper() },
+                            { "fecha_nacimiento",   Mql.AFecha(dpFechaNac.SelectedDate.Value.Date) },
+                            { "telefono",           Mql.Valor(NullOrValue(txtTelefono.Text)) },
+                            { "email",              Mql.Valor(NullOrValue(txtEmail.Text)) },
+                            { "calle",              Mql.Valor(NullOrValue(txtCalle.Text)) },
+                            { "numero",             Mql.Valor(NullOrValue(txtNumero.Text)) },
+                            { "colonia",            Mql.Valor(NullOrValue(txtColonia.Text)) },
+                            { "ciudad",             Mql.Valor(NullOrValue(txtCiudad.Text)) },
+                            { "estado_republica",   Mql.Valor(NullOrValue(txtEstado.Text)) },
+                            { "codigo_postal",      Mql.Valor(NullOrValue(txtCP.Text)) },
+                            { "fecha_contratacion", Mql.AFecha(dpFechaCont.SelectedDate.Value.Date) },
+                            { "rol",                rol },
+                            { "turno",              turno },
+                            { "usuario",            txtUsuario.Text.Trim() },
+                            { "estado_empleado",    nuevoEstado }
                         };
-                        if (cambioPassword)
-                            parameters.Add(new MySqlParameter("@password", hashNuevo));
+                        // Solo actualizamos contraseña si se proporcionó una nueva
+                        if (cambioPassword) cambios["contraseña"] = hashNuevo;
 
-                        db.ExecuteNonQuery(sql, parameters.ToArray());
+                        db.Col("empleado").UpdateOne(new BsonDocument("_id", empleado.IdEmpleado),
+                            new BsonDocument("$set", cambios));
+
+                        // Auditoría (antes: trigger trg_empleado_update)
+                        if (empleado.Rol != rol || empleado.EstadoEmpleado != nuevoEstado ||
+                            empleado.Turno != turno || empleado.Usuario != txtUsuario.Text.Trim())
+                            db.Auditar("UPDATE", "empleado", empleado.IdEmpleado,
+                                $"Rol: {empleado.Rol} | Estado: {empleado.EstadoEmpleado} | Turno: {empleado.Turno}",
+                                $"Rol: {rol} | Estado: {nuevoEstado} | Turno: {turno}");
+                        else if (cambioPassword)
+                            db.Auditar("UPDATE", "empleado", empleado.IdEmpleado,
+                                "Contraseña anterior", "Contraseña actualizada");
                     }
                     else
                     {
                         // Nuevo empleado: contraseña obligatoria → siempre hasheada
-                        string sql = @"INSERT INTO empleado (
-                            nombre, apellido_paterno, apellido_materno, rfc, fecha_nacimiento,
-                            telefono, email, calle, numero, colonia, ciudad, estado_republica,
-                            codigo_postal, fecha_contratacion, rol, turno, usuario, contraseña, estado_empleado
-                        ) VALUES (
-                            @nombre, @apellido_paterno, @apellido_materno, @rfc, @fecha_nacimiento,
-                            @telefono, @email, @calle, @numero, @colonia, @ciudad, @estado_rep,
-                            @cp, @fecha_contratacion, @rol, @turno, @usuario, @password, 'Activo'
-                        )";
-
-                        MySqlParameter[] parameters =
+                        int idNuevo = db.SiguienteId("empleado");
+                        db.Insert("empleado", new BsonDocument
                         {
-                            new MySqlParameter("@nombre",             txtNombre.Text.Trim()),
-                            new MySqlParameter("@apellido_paterno",   txtApellidoPaterno.Text.Trim()),
-                            new MySqlParameter("@apellido_materno",   NullOrValue(txtApellidoMaterno.Text)),
-                            new MySqlParameter("@rfc",                txtRFC.Text.Trim().ToUpper()),
-                            new MySqlParameter("@fecha_nacimiento",   dpFechaNac.SelectedDate.Value.ToString("yyyy-MM-dd")),
-                            new MySqlParameter("@telefono",           NullOrValue(txtTelefono.Text)),
-                            new MySqlParameter("@email",              NullOrValue(txtEmail.Text)),
-                            new MySqlParameter("@calle",              NullOrValue(txtCalle.Text)),
-                            new MySqlParameter("@numero",             NullOrValue(txtNumero.Text)),
-                            new MySqlParameter("@colonia",            NullOrValue(txtColonia.Text)),
-                            new MySqlParameter("@ciudad",             NullOrValue(txtCiudad.Text)),
-                            new MySqlParameter("@estado_rep",         NullOrValue(txtEstado.Text)),
-                            new MySqlParameter("@cp",                 NullOrValue(txtCP.Text)),
-                            new MySqlParameter("@fecha_contratacion", dpFechaCont.SelectedDate.Value.ToString("yyyy-MM-dd")),
-                            new MySqlParameter("@rol",                rol),
-                            new MySqlParameter("@turno",              turno),
-                            new MySqlParameter("@usuario",            txtUsuario.Text.Trim()),
-                            new MySqlParameter("@password",           hashNuevo)
-                        };
+                            { "_id",                idNuevo },
+                            { "id_empleado",        idNuevo },
+                            { "nombre",             txtNombre.Text.Trim() },
+                            { "apellido_paterno",   txtApellidoPaterno.Text.Trim() },
+                            { "apellido_materno",   Mql.Valor(NullOrValue(txtApellidoMaterno.Text)) },
+                            { "rfc",                txtRFC.Text.Trim().ToUpper() },
+                            { "fecha_nacimiento",   Mql.AFecha(dpFechaNac.SelectedDate.Value.Date) },
+                            { "telefono",           Mql.Valor(NullOrValue(txtTelefono.Text)) },
+                            { "email",              Mql.Valor(NullOrValue(txtEmail.Text)) },
+                            { "calle",              Mql.Valor(NullOrValue(txtCalle.Text)) },
+                            { "numero",             Mql.Valor(NullOrValue(txtNumero.Text)) },
+                            { "colonia",            Mql.Valor(NullOrValue(txtColonia.Text)) },
+                            { "ciudad",             Mql.Valor(NullOrValue(txtCiudad.Text)) },
+                            { "estado_republica",   Mql.Valor(NullOrValue(txtEstado.Text)) },
+                            { "codigo_postal",      Mql.Valor(NullOrValue(txtCP.Text)) },
+                            { "fecha_contratacion", Mql.AFecha(dpFechaCont.SelectedDate.Value.Date) },
+                            { "rol",                rol },
+                            { "turno",              turno },
+                            { "usuario",            txtUsuario.Text.Trim() },
+                            { "contraseña",         hashNuevo },
+                            { "estado_empleado",    "Activo" }
+                        });
 
-                        db.ExecuteNonQuery(sql, parameters);
-                        long idNuevo = db.GetLastInsertId();
+                        // Auditoría (antes: trigger trg_empleado_insert)
+                        db.Auditar("INSERT", "empleado", idNuevo, null,
+                            $"Empleado creado: {txtNombre.Text.Trim()} {txtApellidoPaterno.Text.Trim()} | Rol: {rol} | Usuario: {txtUsuario.Text.Trim()}");
 
                         string valorNuevo = $"Nombre: {txtNombre.Text.Trim()} {txtApellidoPaterno.Text.Trim()}, " +
                                             $"Rol: {rol}, Turno: {turno}, Usuario: {txtUsuario.Text.Trim()}";
@@ -598,9 +573,9 @@ namespace SistemaTienda
                         : "✅ Empleado agregado correctamente";
                     TxtMensaje.Foreground = Brushes.Green;
                 }
-                catch (MySqlException ex)
+                catch (MongoDB.Driver.MongoWriteException ex)
                 {
-                    if (ex.Message.Contains("UNIQUE") || ex.Message.Contains("Duplicate"))
+                    if (ex.WriteError?.Category == MongoDB.Driver.ServerErrorCategory.DuplicateKey)
                         MessageBox.Show("❌ Ya existe un empleado con ese RFC o nombre de usuario",
                             "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                     else
