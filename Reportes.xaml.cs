@@ -1,6 +1,6 @@
 ﻿using System;
 using System.Data;
-using MySqlConnector;
+using MongoDB.Bson;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -102,27 +102,14 @@ namespace SistemaTienda
             {
                 var db = new DatabaseManager();
 
-                string sql = @"
-                    SELECT 
-                        cp.orden_compra_id AS folio_orden,
-                        p.nombre_comercial AS proveedor,
-                        cp.fecha_compra,
-                        cp.fecha_pago,
-                        cp.monto,
-                        cp.metodo_pago,
-                        cp.referencia_pago
-                    FROM cuenta_por_pagar cp
-                    INNER JOIN proveedor p ON cp.proveedor_id = p.id_proveedor
-                    WHERE cp.estado = 'Pagada'
-                    AND DATE(cp.fecha_pago) BETWEEN @fecha_inicio AND @fecha_fin
-                    ORDER BY cp.fecha_pago DESC";
-
-                MySqlParameter[] parameters = {
-                    new MySqlParameter("@fecha_inicio", fechaInicio.ToString("yyyy-MM-dd")),
-                    new MySqlParameter("@fecha_fin", fechaFin.ToString("yyyy-MM-dd"))
-                };
-
-                var dataTable = db.ExecuteQuery(sql, parameters);
+var dataTable = db.Aggregate("cuenta_por_pagar", @"[
+                    { $match: { estado: 'Pagada', fecha_pago: { $gte: @0, $lt: @1 } } },
+                    { $lookup: { from: 'proveedor', localField: 'proveedor_id', foreignField: '_id', as: 'p' } },
+                    { $unwind: '$p' },
+                    { $sort: { fecha_pago: -1 } },
+                    { $project: { _id: 0, folio_orden: '$orden_compra_id', proveedor: '$p.nombre_comercial',
+                                  fecha_compra: 1, fecha_pago: 1, monto: 1, metodo_pago: 1, referencia_pago: 1 } } ]",
+                    Mql.AFecha(fechaInicio.Date), Mql.AFecha(fechaFin.Date.AddDays(1)));
                 dgComprasPagadas.ItemsSource = dataTable.DefaultView;
                 CalcularEstadisticasCompras(dataTable);
             }
@@ -156,19 +143,12 @@ namespace SistemaTienda
                     .Where(row => row["metodo_pago"].ToString() == "Transferencia" || row["metodo_pago"].ToString() == "Cheque")
                     .Sum(row => Convert.ToDecimal(row["monto"]));
 
-                string sqlProductos = @"
-                    SELECT COALESCE(SUM(doc.cantidad_solicitada), 0) as total_productos
-                    FROM detalle_orden_compra doc
-                    INNER JOIN cuenta_por_pagar cp ON doc.folio_orden = cp.orden_compra_id
-                    WHERE cp.estado = 'Pagada'
-                    AND DATE(cp.fecha_pago) BETWEEN @fecha_inicio AND @fecha_fin";
-
-                MySqlParameter[] parameters = {
-                    new MySqlParameter("@fecha_inicio", fechaInicio.ToString("yyyy-MM-dd")),
-                    new MySqlParameter("@fecha_fin", fechaFin.ToString("yyyy-MM-dd"))
-                };
-
-                object resultado = db.ExecuteScalar(sqlProductos, parameters);
+object resultado = db.Scalar("cuenta_por_pagar", @"[
+                    { $match: { estado: 'Pagada', fecha_pago: { $gte: @0, $lt: @1 } } },
+                    { $lookup: { from: 'detalle_orden_compra', localField: 'orden_compra_id', foreignField: 'folio_orden', as: 'd' } },
+                    { $unwind: '$d' },
+                    { $group: { _id: null, total_productos: { $sum: '$d.cantidad_solicitada' } } } ]",
+                    Mql.AFecha(fechaInicio.Date), Mql.AFecha(fechaFin.Date.AddDays(1)));
                 int productosComprados = resultado != null && resultado != DBNull.Value ? Convert.ToInt32(resultado) : 0;
 
                 txtTotalCompras.Text = totalCompras.ToString("C2");
@@ -188,19 +168,12 @@ namespace SistemaTienda
             {
                 var db = new DatabaseManager();
 
-                string detallesSql = @"
-                    SELECT 
-                        p.nombre as producto,
-                        doc.cantidad_solicitada,
-                        doc.precio_unitario,
-                        doc.subtotal_solicitado
-                    FROM detalle_orden_compra doc
-                    INNER JOIN producto p ON doc.producto_id = p.codigo_barras
-                    WHERE doc.folio_orden = @folio
-                    ORDER BY p.nombre";
-
-                MySqlParameter[] detallesParams = { new MySqlParameter("@folio", folioOrden) };
-                var dataTable = db.ExecuteQuery(detallesSql, detallesParams);
+var dataTable = db.Aggregate("detalle_orden_compra", @"[
+                    { $match: { folio_orden: @0 } },
+                    { $lookup: { from: 'producto', localField: 'producto_id', foreignField: '_id', as: 'p' } },
+                    { $unwind: '$p' },
+                    { $project: { _id: 0, producto: '$p.nombre', cantidad_solicitada: 1, precio_unitario: 1, subtotal_solicitado: 1 } },
+                    { $sort: { producto: 1 } } ]", folioOrden);
 
                 if (dataTable.Rows.Count == 0)
                 {
@@ -352,29 +325,15 @@ namespace SistemaTienda
             {
                 var db = new DatabaseManager();
 
-                string sql = @"
-                    SELECT 
-                        v.folio_venta,
-                        v.fecha_hora,
-                        CONCAT(e.nombre, ' ', e.apellido_paterno) as empleado_nombre,
-                        v.turno,
-                        v.metodo_pago,
-                        v.total,
-                        v.pago_con,
-                        v.cambio,
-                        v.estado
-                    FROM venta v
-                    INNER JOIN empleado e ON v.empleado_id = e.id_empleado
-                    WHERE DATE(v.fecha_hora) BETWEEN @fecha_inicio AND @fecha_fin
-                    AND v.estado = 'Completada'
-                    ORDER BY v.fecha_hora DESC";
-
-                MySqlParameter[] parameters = {
-                    new MySqlParameter("@fecha_inicio", fechaInicio.ToString("yyyy-MM-dd")),
-                    new MySqlParameter("@fecha_fin", fechaFin.ToString("yyyy-MM-dd"))
-                };
-
-                var dataTable = db.ExecuteQuery(sql, parameters);
+var dataTable = db.Aggregate("venta", @"[
+                    { $match: { fecha_hora: { $gte: @0, $lt: @1 }, estado: 'Completada' } },
+                    { $lookup: { from: 'empleado', localField: 'empleado_id', foreignField: '_id', as: 'e' } },
+                    { $unwind: '$e' },
+                    { $sort: { fecha_hora: -1 } },
+                    { $project: { _id: 0, folio_venta: 1, fecha_hora: 1,
+                                  empleado_nombre: { $concat: ['$e.nombre', ' ', '$e.apellido_paterno'] },
+                                  turno: 1, metodo_pago: 1, total: 1, pago_con: 1, cambio: 1, estado: 1 } } ]",
+                    Mql.AFecha(fechaInicio.Date), Mql.AFecha(fechaFin.Date.AddDays(1)));
 
                 dgVentas.ItemsSource = dataTable.DefaultView;
                 CalcularEstadisticasVentas(dataTable, fechaInicio, fechaFin);
@@ -412,19 +371,9 @@ namespace SistemaTienda
                     .Where(row => row["metodo_pago"].ToString().Contains("Tarjeta"))
                     .Sum(row => Convert.ToDecimal(row["total"]));
 
-                string sqlProductos = @"
-                    SELECT COALESCE(SUM(dv.cantidad), 0) as total_productos
-                    FROM detalle_venta dv
-                    INNER JOIN venta v ON dv.folio_venta = v.folio_venta
-                    WHERE DATE(v.fecha_hora) BETWEEN @fecha_inicio AND @fecha_fin
-                    AND v.estado = 'Completada'";
-
-                MySqlParameter[] parameters = {
-                    new MySqlParameter("@fecha_inicio", fechaInicio.ToString("yyyy-MM-dd")),
-                    new MySqlParameter("@fecha_fin", fechaFin.ToString("yyyy-MM-dd"))
-                };
-
-                object resultado = db.ExecuteScalar(sqlProductos, parameters);
+object resultado = db.Scalar("venta",
+                    $"[ {{ $match: {{ fecha_hora: {{ $gte: @0, $lt: @1 }}, estado: 'Completada' }} }}, {Consultas.UnidadesVendidasPipeline} ]",
+                    Mql.AFecha(fechaInicio.Date), Mql.AFecha(fechaFin.Date.AddDays(1)));
                 int productosVendidos = resultado != null && resultado != DBNull.Value ? Convert.ToInt32(resultado) : 0;
                 decimal ventaPromedio = numeroVentas > 0 ? totalVentas / numeroVentas : 0;
 
@@ -447,19 +396,12 @@ namespace SistemaTienda
             {
                 var db = new DatabaseManager();
 
-                string detallesSql = @"
-                    SELECT 
-                        p.nombre as producto,
-                        dv.cantidad,
-                        dv.precio_unitario,
-                        dv.subtotal
-                    FROM detalle_venta dv
-                    INNER JOIN producto p ON dv.producto_id = p.codigo_barras
-                    WHERE dv.folio_venta = @folio
-                    ORDER BY p.nombre";
-
-                MySqlParameter[] detallesParams = { new MySqlParameter("@folio", folioVenta) };
-                var dataTable = db.ExecuteQuery(detallesSql, detallesParams);
+var dataTable = db.Aggregate("detalle_venta", @"[
+                    { $match: { folio_venta: @0 } },
+                    { $lookup: { from: 'producto', localField: 'producto_id', foreignField: '_id', as: 'p' } },
+                    { $unwind: '$p' },
+                    { $project: { _id: 0, producto: '$p.nombre', cantidad: 1, precio_unitario: 1, subtotal: 1 } },
+                    { $sort: { producto: 1 } } ]", folioVenta);
 
                 if (dataTable.Rows.Count == 0)
                 {
@@ -507,19 +449,11 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                string sql = @"
-                    SELECT 
-                        codigo_barras,
-                        nombre,
-                        stock_actual,
-                        stock_minimo,
-                        (stock_minimo - stock_actual) as cantidad_faltante
-                    FROM producto
-                    WHERE stock_actual <= stock_minimo
-                    AND estatus = 'Activo'
-                    ORDER BY cantidad_faltante DESC";
-
-                var dt = db.ExecuteQuery(sql);
+var dt = db.Aggregate("producto", $@"[
+                    {{ $match: {Consultas.FiltroStockBajo} }},
+                    {{ $project: {{ _id: 0, codigo_barras: 1, nombre: 1, stock_actual: 1, stock_minimo: 1,
+                                  cantidad_faltante: {{ $subtract: ['$stock_minimo', '$stock_actual'] }} }} }},
+                    {{ $sort: {{ cantidad_faltante: -1 }} }} ]");
                 dgStockBajo.ItemsSource = dt.DefaultView;
             }
             catch (Exception ex)
@@ -533,20 +467,8 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                string sql = @"
-                    SELECT 
-                        p.nombre as producto,
-                        l.numero_lote,
-                        l.cantidad_actual,
-                        l.fecha_caducidad,
-                        DATEDIFF(l.fecha_caducidad, CURDATE()) as dias_restantes
-                    FROM lote l
-                    INNER JOIN producto p ON l.producto_id = p.codigo_barras
-                    WHERE l.fecha_caducidad BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
-                    AND l.cantidad_actual > 0
-                    ORDER BY l.fecha_caducidad";
-
-                var dt = db.ExecuteQuery(sql);
+var dt = db.Aggregate("v_productos_proximos_caducar", @"[
+                    { $project: { producto: 1, numero_lote: 1, cantidad_actual: 1, fecha_caducidad: 1, dias_restantes: 1 } } ]");
                 dgProximosCaducar.ItemsSource = dt.DefaultView;
             }
             catch (Exception ex)
@@ -560,21 +482,16 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                string sql = @"
-                    SELECT 
-                        p.nombre,
-                        SUM(dv.cantidad) as total_vendido,
-                        SUM(dv.total) as ingresos_generados
-                    FROM detalle_venta dv
-                    INNER JOIN producto p ON dv.producto_id = p.codigo_barras
-                    INNER JOIN venta v ON dv.folio_venta = v.folio_venta
-                    WHERE v.estado = 'Completada'
-                    AND DATE(v.fecha_hora) >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
-                    GROUP BY p.nombre
-                    ORDER BY total_vendido DESC
-                    LIMIT 15";
-
-                var dt = db.ExecuteQuery(sql);
+var dt = db.Aggregate("venta", @"[
+                    { $match: { estado: 'Completada', fecha_hora: { $gte: @0 } } },
+                    { $lookup: { from: 'detalle_venta', localField: 'folio_venta', foreignField: 'folio_venta', as: 'd' } },
+                    { $unwind: '$d' },
+                    { $lookup: { from: 'producto', localField: 'd.producto_id', foreignField: '_id', as: 'p' } },
+                    { $unwind: '$p' },
+                    { $group: { _id: '$p.nombre', total_vendido: { $sum: '$d.cantidad' }, ingresos_generados: { $sum: '$d.total' } } },
+                    { $sort: { total_vendido: -1 } }, { $limit: 15 },
+                    { $project: { _id: 0, nombre: '$_id', total_vendido: 1, ingresos_generados: 1 } } ]",
+                    Mql.Hoy.AddDays(-30));
                 dgTopProductos.ItemsSource = dt.DefaultView;
             }
             catch (Exception ex)
@@ -591,22 +508,13 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                string sql = @"
-                    SELECT 
-                        d.folio_devolucion,
-                        d.folio_venta_original,
-                        d.fecha_hora,
-                        CONCAT(e.nombre, ' ', e.apellido_paterno) as empleado_proceso,
-                        d.metodo_devolucion,
-                        d.monto_devuelto,
-                        d.motivo,
-                        d.tipo_operacion
-                    FROM devolucion d
-                    INNER JOIN empleado e ON d.empleado_proceso_id = e.id_empleado
-                    ORDER BY d.fecha_hora DESC
-                    LIMIT 100";
-
-                var dt = db.ExecuteQuery(sql);
+var dt = db.Aggregate("devolucion", @"[
+                    { $sort: { fecha_hora: -1 } }, { $limit: 100 },
+                    { $lookup: { from: 'empleado', localField: 'empleado_proceso_id', foreignField: '_id', as: 'e' } },
+                    { $unwind: '$e' },
+                    { $project: { _id: 0, folio_devolucion: 1, folio_venta_original: 1, fecha_hora: 1,
+                                  empleado_proceso: { $concat: ['$e.nombre', ' ', '$e.apellido_paterno'] },
+                                  metodo_devolucion: 1, monto_devuelto: 1, motivo: 1, tipo_operacion: 1 } } ]");
                 dgDevoluciones.ItemsSource = dt.DefaultView;
             }
             catch (Exception ex)
@@ -623,21 +531,12 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                string sql = @"
-                    SELECT 
-                        m.id_merma,
-                        m.fecha_hora,
-                        p.nombre as producto_nombre,
-                        m.cantidad,
-                        m.tipo_merma,
-                        m.valor_merma,
-                        m.motivo_descripcion
-                    FROM merma m
-                    INNER JOIN producto p ON m.producto_id = p.codigo_barras
-                    ORDER BY m.fecha_hora DESC
-                    LIMIT 100";
-
-                var dt = db.ExecuteQuery(sql);
+var dt = db.Aggregate("merma", @"[
+                    { $sort: { fecha_hora: -1 } }, { $limit: 100 },
+                    { $lookup: { from: 'producto', localField: 'producto_id', foreignField: '_id', as: 'p' } },
+                    { $unwind: '$p' },
+                    { $project: { _id: 0, id_merma: 1, fecha_hora: 1, producto_nombre: '$p.nombre', cantidad: 1,
+                                  tipo_merma: 1, valor_merma: 1, motivo_descripcion: 1 } } ]");
                 dgMermas.ItemsSource = dt.DefaultView;
             }
             catch (Exception ex)
@@ -654,24 +553,14 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                string sql = @"
-                    SELECT 
-                        c.id_corte,
-                        c.fecha,
-                        c.turno,
-                        CONCAT(e.nombre, ' ', e.apellido_paterno) as cajero,
-                        c.monto_inicial,
-                        c.total_ventas,
-                        c.monto_esperado,
-                        c.monto_fisico_real,
-                        c.diferencia,
-                        c.estado
-                    FROM corte_caja c
-                    INNER JOIN empleado e ON c.empleado_cajero_id = e.id_empleado
-                    ORDER BY c.fecha DESC, c.turno DESC
-                    LIMIT 50";
-
-                var dt = db.ExecuteQuery(sql);
+var dt = db.Aggregate("corte_caja", @"[
+                    { $sort: { fecha: -1, turno: -1 } }, { $limit: 50 },
+                    { $lookup: { from: 'empleado', localField: 'empleado_cajero_id', foreignField: '_id', as: 'e' } },
+                    { $unwind: '$e' },
+                    { $project: { _id: 0, id_corte: 1, fecha: 1, turno: 1,
+                                  cajero: { $concat: ['$e.nombre', ' ', '$e.apellido_paterno'] },
+                                  monto_inicial: 1, total_ventas: 1, monto_esperado: 1, monto_fisico_real: 1,
+                                  diferencia: 1, estado: 1 } } ]");
                 dgCortes.ItemsSource = dt.DefaultView;
             }
             catch (Exception ex)
@@ -920,14 +809,8 @@ namespace SistemaTienda
                 try
                 {
                     var db = new DatabaseManager();
-                    int filas = db.ExecuteNonQuery(
-                        @"UPDATE corte_caja SET estado = 'Aprobado'
-                          WHERE fecha = @fecha AND empleado_cajero_id =
-                            (SELECT id_empleado FROM empleado WHERE CONCAT(nombre, ' ', apellido_paterno) = @cajero LIMIT 1)
-                            AND turno = @turno",
-                        new MySqlParameter("@fecha", drv["fecha"]),
-                        new MySqlParameter("@cajero", drv["cajero"]),
-                        new MySqlParameter("@turno", drv["turno"]));
+                    long filas = db.Update("corte_caja", "{ _id: @0, estado: 'Pendiente Revisión' }",
+                        "{ $set: { estado: 'Aprobado' } }", Convert.ToInt32(drv["id_corte"]));
 
                     if (filas > 0)
                     {
@@ -957,14 +840,12 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                var dt = db.ExecuteQuery(
-                    @"SELECT p.nombre AS producto, dd.cantidad, dd.precio_unitario,
-                             (dd.cantidad * dd.precio_unitario) AS subtotal,
-                             '' as motivo_producto
-                      FROM detalle_devolucion dd
-                      INNER JOIN producto p ON dd.producto_id = p.codigo_barras
-                      WHERE dd.folio_devolucion = @folio",
-                    new MySqlParameter("@folio", folio));
+var dt = db.Aggregate("detalle_devolucion", @"[
+                    { $match: { folio_devolucion: @0 } },
+                    { $lookup: { from: 'producto', localField: 'producto_id', foreignField: '_id', as: 'p' } },
+                    { $unwind: '$p' },
+                    { $project: { _id: 0, producto: '$p.nombre', cantidad: 1, precio_unitario: 1,
+                                  subtotal: { $multiply: ['$cantidad', '$precio_unitario'] }, motivo_producto: '' } } ]", folio);
 
                 if (dt.Rows.Count == 0)
                 {
@@ -999,17 +880,19 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                var dt = db.ExecuteQuery(
-                    @"SELECT m.fecha_hora, m.cantidad, m.tipo_merma, m.motivo_descripcion,
-                             m.valor_merma, p.nombre AS producto,
-                             e.nombre AS empleado_nombre, e.apellido_paterno, e.apellido_materno
-                      FROM merma m
-                      INNER JOIN producto p ON m.producto_id = p.codigo_barras
-                      INNER JOIN empleado e ON m.empleado_registro_id = e.id_empleado
-                      WHERE m.fecha_hora = @fh AND p.nombre = @prod
-                      LIMIT 1",
-                    new MySqlParameter("@fh", fechaHora),
-                    new MySqlParameter("@prod", producto));
+DateTime.TryParse(fechaHora, out DateTime fh);
+                var dt = db.Aggregate("merma", @"[
+                    { $match: { fecha_hora: { $gte: @0, $lt: @1 } } },
+                    { $lookup: { from: 'producto', localField: 'producto_id', foreignField: '_id', as: 'p' } },
+                    { $unwind: '$p' },
+                    { $match: { 'p.nombre': @2 } },
+                    { $lookup: { from: 'empleado', localField: 'empleado_registro_id', foreignField: '_id', as: 'e' } },
+                    { $unwind: '$e' },
+                    { $limit: 1 },
+                    { $project: { _id: 0, fecha_hora: 1, cantidad: 1, tipo_merma: 1, motivo_descripcion: 1, valor_merma: 1,
+                                  producto: '$p.nombre', empleado_nombre: '$e.nombre',
+                                  apellido_paterno: '$e.apellido_paterno', apellido_materno: '$e.apellido_materno' } } ]",
+                    fh, fh.AddSeconds(1), producto);
 
                 if (dt.Rows.Count == 0)
                 {

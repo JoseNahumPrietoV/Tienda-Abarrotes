@@ -1,4 +1,4 @@
-﻿using MySqlConnector;
+﻿using MongoDB.Bson;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -238,14 +238,9 @@ namespace SistemaTienda
 
             try
             {
-                var dt = db.ExecuteQuery(
-                    @"SELECT codigo_barras, nombre, precio_venta, stock_actual
-                  FROM producto
-                  WHERE (codigo_barras = @t OR nombre LIKE @like)
-                    AND estatus = 'Activo'
-                  LIMIT 1",
-                    new MySqlParameter("@t", texto),
-                    new MySqlParameter("@like", $"%{texto}%"));
+                var dt = db.Find("producto",
+                    "{ $or: [ { codigo_barras: @0 }, { nombre: { $regex: @1, $options: 'i' } } ], estatus: 'Activo' }",
+                    null, 1, texto, Mql.Like(texto));
 
                 if (dt.Rows.Count == 0)
                 {
@@ -276,28 +271,11 @@ namespace SistemaTienda
         {
             PanelCards?.Children.Clear();
 
-            MySqlParameter[] pars = {
-                new MySqlParameter("@empleado_id", SesionActual.IdEmpleado),
-                new MySqlParameter("@turno",       SesionActual.Turno)
-            };
+            string filtroPropias = "{ empleado_id: @0, turno: @1, fecha_hora: { $gte: @2, $lt: @3 }, estado: 'Completada' }";
+            object[] pars = { SesionActual.IdEmpleado, SesionActual.Turno, Mql.Hoy, Mql.Hoy.AddDays(1) };
 
-            var dtPropias = db.ExecuteQuery(@"
-                SELECT
-                    COUNT(*) AS total_ventas,
-                    COALESCE(SUM(total), 0) AS total_monto,
-                    COALESCE(SUM(CASE WHEN metodo_pago='Efectivo'    THEN total ELSE 0 END), 0) AS efectivo,
-                    COALESCE(SUM(CASE WHEN metodo_pago LIKE 'Tarjeta%' THEN total ELSE 0 END), 0) AS tarjetas,
-                    COALESCE(SUM(CASE WHEN metodo_pago='Transferencia' THEN total ELSE 0 END), 0) AS transferencia
-                FROM venta
-                WHERE empleado_id=@empleado_id AND turno=@turno
-                AND DATE(fecha_hora)=CURDATE() AND estado='Completada'", pars);
-
-            var dtProductos = db.ExecuteQuery(@"
-                SELECT COALESCE(SUM(dv.cantidad),0) AS total_productos
-                FROM detalle_venta dv
-                INNER JOIN venta v ON dv.folio_venta=v.folio_venta
-                WHERE v.empleado_id=@empleado_id AND v.turno=@turno
-                AND DATE(v.fecha_hora)=CURDATE() AND v.estado='Completada'", pars);
+            var dtPropias = db.Aggregate("venta", $"[ {{ $match: {filtroPropias} }}, {Consultas.ResumenVentasGroup} ]", pars);
+            var dtProductos = db.Aggregate("venta", $"[ {{ $match: {filtroPropias} }}, {Consultas.UnidadesVendidasPipeline} ]", pars);
 
             int totalVentas = 0;
             decimal totalMonto = 0, efectivo = 0, tarjetas = 0, transferencia = 0;
@@ -329,34 +307,23 @@ namespace SistemaTienda
         {
             PanelCards?.Children.Clear();
 
-            var dt = db.ExecuteQuery(@"
-                SELECT
-                    (SELECT COUNT(*) FROM producto WHERE stock_actual<=stock_minimo AND estatus='Activo') AS stock_bajo,
-                    (SELECT COUNT(*) FROM lote WHERE DATEDIFF(fecha_caducidad,CURDATE()) BETWEEN 1 AND 15) AS proximos_caducar,
-                    (SELECT COUNT(*) FROM orden_compra WHERE estado='Pendiente') AS ordenes_pendientes");
+            long stockBajo = db.Count("producto", Consultas.FiltroStockBajo);
+            long proximosCaducar = db.Count("lote", Consultas.FiltroLotesPorCaducar15, Mql.Hoy.AddDays(1), Mql.Hoy.AddDays(15));
+            long ordenesPendientes = db.Count("orden_compra", "{ estado: 'Pendiente' }");
 
-            if (dt.Rows.Count > 0)
-            {
-                var r = dt.Rows[0];
-                PanelCards.Children.Add(CrearCard("📦", "STOCK BAJO", $"{r["stock_bajo"]}", "Productos requieren reorden", "#E67E22"));
-                PanelCards.Children.Add(CrearCard("⚠️", "POR CADUCAR", $"{r["proximos_caducar"]}", "Lotes próximos 15 días", "#E74C3C"));
-                PanelCards.Children.Add(CrearCard("📋", "ÓRDENES PENDIENTES", $"{r["ordenes_pendientes"]}", "Por recibir", "#3498DB"));
-            }
+            PanelCards.Children.Add(CrearCard("📦", "STOCK BAJO", $"{stockBajo}", "Productos requieren reorden", "#E67E22"));
+            PanelCards.Children.Add(CrearCard("⚠️", "POR CADUCAR", $"{proximosCaducar}", "Lotes próximos 15 días", "#E74C3C"));
+            PanelCards.Children.Add(CrearCard("📋", "ÓRDENES PENDIENTES", $"{ordenesPendientes}", "Por recibir", "#3498DB"));
         }
 
         private void CargarDashboardEncargado()
         {
             PanelCards?.Children.Clear();
 
-            var dtVentas = db.ExecuteQuery(@"
-                SELECT
-                    COUNT(*) AS total_ventas,
-                    COALESCE(SUM(total),0) AS total_monto,
-                    COALESCE(SUM(CASE WHEN metodo_pago='Efectivo'      THEN total ELSE 0 END),0) AS efectivo,
-                    COALESCE(SUM(CASE WHEN metodo_pago LIKE 'Tarjeta%' THEN total ELSE 0 END),0) AS tarjetas,
-                    COALESCE(SUM(CASE WHEN metodo_pago='Transferencia' THEN total ELSE 0 END),0) AS transferencia
-                FROM venta
-                WHERE DATE(fecha_hora)=CURDATE() AND estado='Completada'");
+            object[] hoy = { Mql.Hoy, Mql.Hoy.AddDays(1) };
+            string matchHoy = "{ $match: { fecha_hora: { $gte: @0, $lt: @1 }, estado: 'Completada' } }";
+
+            var dtVentas = db.Aggregate("venta", $"[ {matchHoy}, {Consultas.ResumenVentasGroup} ]", hoy);
 
             int totalVentas = 0;
             decimal totalMonto = 0, efectivo = 0, tarjetas = 0, transferencia = 0;
@@ -369,40 +336,35 @@ namespace SistemaTienda
                 transferencia = Convert.ToDecimal(dtVentas.Rows[0]["transferencia"]);
             }
 
-            var dtProductos = db.ExecuteQuery(@"
-                SELECT COALESCE(SUM(dv.cantidad),0) AS total_productos
-                FROM detalle_venta dv
-                INNER JOIN venta v ON dv.folio_venta = v.folio_venta
-                WHERE DATE(v.fecha_hora)=CURDATE() AND v.estado='Completada'");
+            var dtProductos = db.Aggregate("venta", $"[ {matchHoy}, {Consultas.UnidadesVendidasPipeline} ]", hoy);
             int totalProductos = dtProductos.Rows.Count > 0 ? Convert.ToInt32(dtProductos.Rows[0]["total_productos"]) : 0;
 
             decimal ticketPromedio = totalVentas > 0 ? totalMonto / totalVentas : 0;
 
-            int stockBajo = Convert.ToInt32(db.ExecuteScalar(
-                "SELECT COUNT(*) FROM producto WHERE stock_actual <= stock_minimo AND estatus='Activo'"));
+            long stockBajo = db.Count("producto", Consultas.FiltroStockBajo);
 
-            var dtDev = db.ExecuteQuery(@"
-                SELECT COALESCE(SUM(monto_devuelto),0) AS total_devuelto, COUNT(*) AS num_dev
-                FROM devolucion WHERE DATE(fecha_hora)=CURDATE()");
+            var dtDev = db.Aggregate("devolucion", @"[
+                { $match: { fecha_hora: { $gte: @0, $lt: @1 } } },
+                { $group: { _id: null, total_devuelto: { $sum: '$monto_devuelto' }, num_dev: { $sum: 1 } } } ]", hoy);
             decimal totalDevuelto = dtDev.Rows.Count > 0 ? Convert.ToDecimal(dtDev.Rows[0]["total_devuelto"]) : 0;
             int numDevoluciones = dtDev.Rows.Count > 0 ? Convert.ToInt32(dtDev.Rows[0]["num_dev"]) : 0;
 
-            var dtTop = db.ExecuteQuery(@"
-                SELECT p.nombre, SUM(dv.cantidad) AS cant
-                FROM detalle_venta dv
-                INNER JOIN venta v ON dv.folio_venta = v.folio_venta
-                INNER JOIN producto p ON dv.producto_id = p.codigo_barras
-                WHERE DATE(v.fecha_hora) = CURDATE() AND v.estado = 'Completada'
-                GROUP BY p.nombre ORDER BY cant DESC LIMIT 3");
+            var dtTop = db.Aggregate("venta", $@"[ {matchHoy},
+                {{ $lookup: {{ from: 'detalle_venta', localField: 'folio_venta', foreignField: 'folio_venta', as: 'd' }} }},
+                {{ $unwind: '$d' }},
+                {{ $lookup: {{ from: 'producto', localField: 'd.producto_id', foreignField: '_id', as: 'p' }} }},
+                {{ $unwind: '$p' }},
+                {{ $group: {{ _id: '$p.nombre', cant: {{ $sum: '$d.cantidad' }} }} }},
+                {{ $sort: {{ cant: -1 }} }}, {{ $limit: 3 }},
+                {{ $project: {{ _id: 0, nombre: '$_id', cant: 1 }} }} ]", hoy);
 
             string topTexto = dtTop.Rows.Count > 0
                 ? string.Join(", ", dtTop.AsEnumerable().Select(row => $"{row["nombre"]} ({row["cant"]} und)"))
                 : "Sin ventas hoy";
 
-            var dtTurnos = db.ExecuteQuery(@"
-                SELECT turno, COUNT(*) AS ventas, COALESCE(SUM(total),0) AS monto
-                FROM venta WHERE DATE(fecha_hora)=CURDATE() AND estado='Completada'
-                GROUP BY turno");
+            var dtTurnos = db.Aggregate("venta", $@"[ {matchHoy},
+                {{ $group: {{ _id: '$turno', ventas: {{ $sum: 1 }}, monto: {{ $sum: '$total' }} }} }},
+                {{ $project: {{ _id: 0, turno: '$_id', ventas: 1, monto: 1 }} }} ]", hoy);
             string matutino = "0 ventas / $0", vespertino = "0 ventas / $0";
             foreach (DataRow r in dtTurnos.Rows)
             {
@@ -428,23 +390,25 @@ namespace SistemaTienda
         {
             PanelCards?.Children.Clear();
 
-            var dt = db.ExecuteQuery(@"
-                SELECT
-                    (SELECT COUNT(*) FROM venta WHERE DATE(fecha_hora)=CURDATE() AND estado='Completada') AS ventas_hoy,
-                    (SELECT COALESCE(SUM(total),0) FROM venta WHERE DATE(fecha_hora)=CURDATE() AND estado='Completada') AS monto_ventas,
-                    (SELECT COUNT(*) FROM producto WHERE stock_actual<=stock_minimo AND estatus='Activo') AS stock_bajo,
-                    (SELECT COUNT(*) FROM lote WHERE DATEDIFF(fecha_caducidad,CURDATE()) BETWEEN 1 AND 15) AS proximos_caducar,
-                    (SELECT COALESCE(SUM(monto),0) FROM cuenta_por_pagar WHERE estado='Pendiente') AS cuentas_pendientes,
-                    (SELECT COUNT(*) FROM cuenta_por_pagar WHERE estado='Pendiente') AS num_cuentas");
+            var dtVentas = db.Aggregate("venta", @"[
+                { $match: { fecha_hora: { $gte: @0, $lt: @1 }, estado: 'Completada' } },
+                { $group: { _id: null, ventas_hoy: { $sum: 1 }, monto_ventas: { $sum: '$total' } } } ]",
+                Mql.Hoy, Mql.Hoy.AddDays(1));
+            var dtCuentas = db.Aggregate("cuenta_por_pagar", @"[
+                { $match: { estado: 'Pendiente' } },
+                { $group: { _id: null, cuentas_pendientes: { $sum: '$monto' }, num_cuentas: { $sum: 1 } } } ]");
 
-            if (dt.Rows.Count > 0)
-            {
-                var r = dt.Rows[0];
-                PanelCards.Children.Add(CrearCard("💵", "VENTAS HOY", $"{Convert.ToDecimal(r["monto_ventas"]):C2}", $"{r["ventas_hoy"]} ventas", "#27AE60"));
-                PanelCards.Children.Add(CrearCard("📦", "STOCK BAJO", $"{r["stock_bajo"]}", "Productos", "#E67E22"));
-                PanelCards.Children.Add(CrearCard("⚠️", "POR CADUCAR", $"{r["proximos_caducar"]}", "Lotes", "#E74C3C"));
-                PanelCards.Children.Add(CrearCard("💳", "CUENTAS PENDIENTES", $"{Convert.ToDecimal(r["cuentas_pendientes"]):C2}", $"{r["num_cuentas"]} cuentas", "#9B59B6"));
-            }
+            decimal montoVentas = dtVentas.Rows.Count > 0 ? Convert.ToDecimal(dtVentas.Rows[0]["monto_ventas"]) : 0;
+            int ventasHoy = dtVentas.Rows.Count > 0 ? Convert.ToInt32(dtVentas.Rows[0]["ventas_hoy"]) : 0;
+            decimal cuentasPendientes = dtCuentas.Rows.Count > 0 ? Convert.ToDecimal(dtCuentas.Rows[0]["cuentas_pendientes"]) : 0;
+            int numCuentas = dtCuentas.Rows.Count > 0 ? Convert.ToInt32(dtCuentas.Rows[0]["num_cuentas"]) : 0;
+            long stockBajo = db.Count("producto", Consultas.FiltroStockBajo);
+            long proximosCaducar = db.Count("lote", Consultas.FiltroLotesPorCaducar15, Mql.Hoy.AddDays(1), Mql.Hoy.AddDays(15));
+
+            PanelCards.Children.Add(CrearCard("💵", "VENTAS HOY", $"{montoVentas:C2}", $"{ventasHoy} ventas", "#27AE60"));
+            PanelCards.Children.Add(CrearCard("📦", "STOCK BAJO", $"{stockBajo}", "Productos", "#E67E22"));
+            PanelCards.Children.Add(CrearCard("⚠️", "POR CADUCAR", $"{proximosCaducar}", "Lotes", "#E74C3C"));
+            PanelCards.Children.Add(CrearCard("💳", "CUENTAS PENDIENTES", $"{cuentasPendientes:C2}", $"{numCuentas} cuentas", "#9B59B6"));
         }
 
         private void CargarEstadisticasDashboard()
@@ -734,27 +698,24 @@ namespace SistemaTienda
             PanelAlertas.Children.Clear();
             try
             {
-                var dtStock = db.ExecuteQuery(@"
-                    SELECT p.codigo_barras, p.nombre, p.stock_actual, p.stock_minimo
-                    FROM producto p
-                    WHERE p.stock_actual <= p.stock_minimo AND p.estatus = 'Activo'
-                    ORDER BY (p.stock_minimo - p.stock_actual) DESC
-                    LIMIT 5");
+                var dtStock = db.Aggregate("producto", $@"[
+                    {{ $match: {Consultas.FiltroStockBajo} }},
+                    {{ $set: {{ faltante: {{ $subtract: ['$stock_minimo', '$stock_actual'] }} }} }},
+                    {{ $sort: {{ faltante: -1 }} }}, {{ $limit: 5 }},
+                    {{ $project: {{ codigo_barras: 1, nombre: 1, stock_actual: 1, stock_minimo: 1 }} }} ]");
 
-                var dtCad = db.ExecuteQuery(@"
-                    SELECT l.id_lote, p.nombre, l.fecha_caducidad,
-                           DATEDIFF(l.fecha_caducidad, CURDATE()) AS dias
-                    FROM lote l
-                    INNER JOIN producto p ON l.producto_id = p.codigo_barras
-                    WHERE DATEDIFF(l.fecha_caducidad, CURDATE()) BETWEEN 1 AND 15
-                    ORDER BY l.fecha_caducidad ASC
-                    LIMIT 3");
+                var dtCad = db.Aggregate("lote", $@"[
+                    {{ $match: {Consultas.FiltroLotesPorCaducar15} }},
+                    {{ $lookup: {{ from: 'producto', localField: 'producto_id', foreignField: '_id', as: 'p' }} }},
+                    {{ $unwind: '$p' }},
+                    {{ $sort: {{ fecha_caducidad: 1 }} }}, {{ $limit: 3 }},
+                    {{ $project: {{ id_lote: 1, nombre: '$p.nombre', fecha_caducidad: 1,
+                        dias: {{ $dateDiff: {{ startDate: @2, endDate: '$fecha_caducidad', unit: 'day' }} }} }} }} ]",
+                    Mql.Hoy.AddDays(1), Mql.Hoy.AddDays(15), Mql.Hoy);
 
-                var dtCuentas = db.ExecuteQuery(@"
-                    SELECT COUNT(*) AS num, COALESCE(SUM(monto), 0) AS total
-                    FROM cuenta_por_pagar
-                    WHERE estado = 'Pendiente'
-                      AND fecha_vencimiento <= CURDATE()");
+                var dtCuentas = db.Aggregate("cuenta_por_pagar", @"[
+                    { $match: { estado: 'Pendiente', fecha_vencimiento: { $lte: @0 } } },
+                    { $group: { _id: null, num: { $sum: 1 }, total: { $sum: '$monto' } } } ]", Mql.Hoy);
 
                 bool hayAlertas = false;
 
@@ -1094,9 +1055,8 @@ namespace SistemaTienda
                 if (string.IsNullOrWhiteSpace(txtCodigo.Text)) { MessageBox.Show("Ingresa un código", "Error", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
                 try
                 {
-                    var dt = new DatabaseManager().ExecuteQuery(
-                        "SELECT nombre, precio_venta, stock_actual FROM producto WHERE codigo_barras=@c AND estatus='Activo'",
-                        new MySqlParameter("@c", txtCodigo.Text));
+                    var dt = new DatabaseManager().Find("producto",
+                        "{ codigo_barras: @0, estatus: 'Activo' }", null, 0, txtCodigo.Text);
                     if (dt.Rows.Count > 0)
                     {
                         txtNombre.Text = dt.Rows[0]["nombre"].ToString();

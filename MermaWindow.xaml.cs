@@ -2,7 +2,7 @@
 using System.Data;
 using System.Windows;
 using System.Windows.Controls;
-using MySqlConnector;
+using MongoDB.Bson;
 
 namespace SistemaTienda
 {
@@ -28,17 +28,10 @@ namespace SistemaTienda
         {
             try
             {
-                string sql = @"
-                    SELECT 
-                        codigo_barras,
-                        nombre,
-                        stock_actual,
-                        precio_venta
-                    FROM producto
-                    WHERE estatus = 'Activo'
-                    ORDER BY nombre";
-
-                var dt = db.ExecuteQuery(sql);
+                var dt = db.Aggregate("producto", @"[
+                    { $match: { estatus: 'Activo' } },
+                    { $sort: { nombre: 1 } },
+                    { $project: { codigo_barras: 1, nombre: 1, stock_actual: 1, precio_venta: 1 } } ]");
                 dgProductos.ItemsSource = dt.DefaultView;
 
                 txtInfoMerma.Text = $"{dt.Rows.Count} productos disponibles para registro de merma";
@@ -75,22 +68,12 @@ namespace SistemaTienda
                     return;
                 }
 
-                string sql = @"
-                    SELECT 
-                        codigo_barras,
-                        nombre,
-                        stock_actual,
-                        precio_venta
-                    FROM producto
-                    WHERE (nombre LIKE @busqueda OR codigo_barras LIKE @busqueda)
-                    AND estatus = 'Activo'
-                    ORDER BY nombre";
-
-                MySqlParameter[] parametros = {
-                    new MySqlParameter("@busqueda", $"%{textoBusqueda}%")
-                };
-
-                var dt = db.ExecuteQuery(sql, parametros);
+                var dt = db.Aggregate("producto", @"[
+                    { $match: { $or: [ { nombre: { $regex: @0, $options: 'i' } }, { codigo_barras: { $regex: @0, $options: 'i' } } ],
+                                estatus: 'Activo' } },
+                    { $sort: { nombre: 1 } },
+                    { $project: { codigo_barras: 1, nombre: 1, stock_actual: 1, precio_venta: 1 } } ]",
+                    Mql.Like(textoBusqueda));
                 dgProductos.ItemsSource = dt.DefaultView;
 
                 txtInfoMerma.Text = dt.Rows.Count > 0
@@ -239,19 +222,10 @@ namespace SistemaTienda
 
                 try
                 {
-                    string sql = @"
-                        SELECT id_empleado, nombre, apellido_paterno, rol 
-                        FROM empleado 
-                        WHERE id_empleado = @id 
-                        AND contraseña = @password 
-                        AND estado_empleado = 'Activo'";
-
-                    MySqlParameter[] parametros = {
-                        new MySqlParameter("@id", txtIdEmpleado.Text),
-                        new MySqlParameter("@password", txtPassword.Password)
-                    };
-
-                    var dt = db.ExecuteQuery(sql, parametros);
+                    int.TryParse(txtIdEmpleado.Text.Trim(), out int idAutoriza);
+                    var dt = db.Find("empleado",
+                        "{ _id: @0, 'contraseña': @1, estado_empleado: 'Activo' }", null, 0,
+                        idAutoriza, txtPassword.Password);
 
                     if (dt.Rows.Count == 0)
                     {
@@ -308,44 +282,40 @@ namespace SistemaTienda
             decimal valorPerdida = precioProducto * cantidad;
 
             // Migrado a TransaccionScope - lee la conexión desde appsettings.json.
-            // El stock lo decrementa el trigger trg_actualizar_stock_merma automáticamente.
+            // El descuento de stock (antes trigger trg_descontar_stock_merma) y la auditoría
+            // (antes trg_merma_insert) se hacen dentro de la misma transacción.
             long idMerma = 0;
 
             using var scope = db.AbrirTransaccion();
             try
             {
-                var cmdMerma = scope.CrearComando();
-                cmdMerma.CommandText = @"
-                    INSERT INTO merma (
-                        producto_id, 
-                        cantidad, 
-                        tipo_merma, 
-                        motivo_descripcion,
-                        empleado_registro_id, 
-                        fecha_hora, 
-                        lote_id,
-                        valor_merma
-                    ) VALUES (
-                        @producto_id, 
-                        @cantidad, 
-                        @tipo, 
-                        @descripcion,
-                        @responsable, 
-                        NOW(), 
-                        @lote,
-                        @valor_merma
-                    );
-                    SELECT LAST_INSERT_ID();";
+                idMerma = scope.SiguienteId("merma");
+                int? loteId = int.TryParse(lote, out int l) ? l : (int?)null;
 
-                cmdMerma.Parameters.AddWithValue("@producto_id", productoSeleccionadoId);
-                cmdMerma.Parameters.AddWithValue("@cantidad", cantidad);
-                cmdMerma.Parameters.AddWithValue("@tipo", tipoMerma);
-                cmdMerma.Parameters.AddWithValue("@descripcion", descripcion);
-                cmdMerma.Parameters.AddWithValue("@responsable", empleadoAutorizaId);
-                cmdMerma.Parameters.AddWithValue("@lote", string.IsNullOrEmpty(lote) ? (object)DBNull.Value : lote);
-                cmdMerma.Parameters.AddWithValue("@valor_merma", valorPerdida);
+                scope.Insert("merma", new BsonDocument
+                {
+                    { "_id", (int)idMerma },
+                    { "id_merma", (int)idMerma },
+                    { "producto_id", productoSeleccionadoId },
+                    { "lote_id", Mql.Valor(loteId) },
+                    { "empleado_registro_id", empleadoAutorizaId },
+                    { "inventario_fisico_id", BsonNull.Value },
+                    { "cantidad", cantidad },
+                    { "tipo_merma", tipoMerma },
+                    { "motivo_descripcion", descripcion },
+                    { "fecha_hora", Mql.Ahora },
+                    { "valor_merma", valorPerdida }
+                });
 
-                idMerma = Convert.ToInt64(cmdMerma.ExecuteScalar());
+                scope.Update("producto", "{ _id: @0 }", "{ $inc: { stock_actual: @1 } }",
+                    productoSeleccionadoId, -cantidad);
+                if (loteId.HasValue)
+                    scope.Update("lote", "{ _id: @0 }", "{ $inc: { cantidad_actual: @1 } }",
+                        loteId.Value, -cantidad);
+
+                scope.Auditar("INSERT", "merma", idMerma, null,
+                    $"Merma registrada | Producto: {productoSeleccionadoId} | Cantidad: {cantidad} | Valor: ${valorPerdida:0.00} | Tipo: {tipoMerma}",
+                    empleadoAutorizaId);
 
                 scope.Commit();
 

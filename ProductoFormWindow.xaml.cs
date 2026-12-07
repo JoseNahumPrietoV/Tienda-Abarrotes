@@ -3,7 +3,7 @@ using System.Data;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using MySqlConnector;
+using MongoDB.Bson;
 
 namespace SistemaTienda
 {
@@ -83,11 +83,9 @@ namespace SistemaTienda
                     {
                         string cod = TxtCodigoBarras.Text.Trim();
                         var db = new DatabaseManager();
-                        var existe = db.ExecuteScalar(
-                            "SELECT nombre FROM producto WHERE codigo_barras = @c",
-                            new MySqlParameter("@c", cod));
+                        var existe = db.FindOne("producto", "{ _id: @0 }", cod)?["nombre"].AsString;
 
-                        if (existe != null && existe != DBNull.Value)
+                        if (existe != null)
                         {
                             var resp = MessageBox.Show(
                                 $"El producto '{existe}' ya está registrado con ese código.\n\n" +
@@ -174,8 +172,7 @@ namespace SistemaTienda
         {
             try
             {
-                var dt = db.ExecuteQuery(
-                    "SELECT id_categoria, nombre FROM categoria WHERE estado = 'Activo' ORDER BY nombre");
+                var dt = db.Find("categoria", "{ estado: 'Activo' }", "{ nombre: 1 }");
 
                 if (dt.Rows.Count == 0)
                 {
@@ -198,12 +195,7 @@ namespace SistemaTienda
         {
             try
             {
-                var dt = db.ExecuteQuery(
-                    @"SELECT codigo_barras, nombre, descripcion, marca, presentacion,
-                             categoria_id, unidad_medida, precio_compra, precio_venta,
-                             stock_actual, stock_minimo, stock_maximo, ubicacion_anaquel, estatus
-                      FROM producto WHERE codigo_barras = @c",
-                    new MySqlParameter("@c", codigoEditar));
+                var dt = db.Find("producto", "{ _id: @0 }", null, 0, codigoEditar);
 
                 if (dt.Rows.Count == 0)
                 {
@@ -357,9 +349,7 @@ namespace SistemaTienda
                     // ========================================
                     // OBTENER VALORES ANTERIORES PARA AUDITORÍA
                     // ========================================
-                    var dtOld = db.ExecuteQuery(
-                        "SELECT nombre, precio_compra, precio_venta, estatus FROM producto WHERE codigo_barras = @c",
-                        new MySqlParameter("@c", codigoEditar));
+                    var dtOld = db.Find("producto", "{ _id: @0 }", null, 0, codigoEditar);
 
                     string nombreAnterior = "", estatusAnterior = "";
                     decimal precioCompraAnterior = 0, precioVentaAnterior = 0;
@@ -378,36 +368,14 @@ namespace SistemaTienda
                     // ========================================
                     // ACTUALIZAR PRODUCTO
                     // ========================================
-                    db.ExecuteNonQuery(@"
-                        UPDATE producto SET
-                            nombre = @nombre,
-                            descripcion = @descripcion,
-                            marca = @marca,
-                            presentacion = @presentacion,
-                            categoria_id = @categoria_id,
-                            unidad_medida = @unidad,
-                            precio_compra = @precio_compra,
-                            precio_venta = @precio_venta,
-                            stock_actual = @stock_actual,
-                            stock_minimo = @stock_minimo,
-                            stock_maximo = @stock_maximo,
-                            ubicacion_anaquel = @ubicacion,
-                            estatus = @estatus
-                        WHERE codigo_barras = @codigo",
-                        new MySqlParameter("@nombre", nombre),
-                        new MySqlParameter("@descripcion", descripcion ?? (object)DBNull.Value),
-                        new MySqlParameter("@marca", marca ?? (object)DBNull.Value),
-                        new MySqlParameter("@presentacion", presentacion ?? (object)DBNull.Value),
-                        new MySqlParameter("@categoria_id", categoriaId),
-                        new MySqlParameter("@unidad", unidad),
-                        new MySqlParameter("@precio_compra", precioCompra),
-                        new MySqlParameter("@precio_venta", precioVenta),
-                        new MySqlParameter("@stock_actual", stockActual),
-                        new MySqlParameter("@stock_minimo", stockMinimo),
-                        new MySqlParameter("@stock_maximo", stockMaximo),
-                        new MySqlParameter("@ubicacion", ubicacion ?? (object)DBNull.Value),
-                        new MySqlParameter("@estatus", estatus),
-                        new MySqlParameter("@codigo", codigoEditar));
+                    db.Update("producto", "{ _id: @0 }", @"{ $set: {
+                            nombre: @1, descripcion: @2, marca: @3, presentacion: @4,
+                            categoria_id: @5, unidad_medida: @6, precio_compra: @7, precio_venta: @8,
+                            stock_actual: @9, stock_minimo: @10, stock_maximo: @11,
+                            ubicacion_anaquel: @12, estatus: @13 } }",
+                        codigoEditar, nombre, descripcion, marca, presentacion,
+                        categoriaId, unidad, precioCompra, precioVenta,
+                        stockActual, stockMinimo, stockMaximo, ubicacion, estatus);
 
                     // ========================================
                     // REGISTRAR AUDITORÍA
@@ -432,28 +400,28 @@ namespace SistemaTienda
                     // ========================================
                     // INSERTAR NUEVO PRODUCTO
                     // ========================================
-                    db.ExecuteNonQuery(@"
-                        INSERT INTO producto
-                            (codigo_barras, nombre, descripcion, marca, presentacion,
-                             categoria_id, unidad_medida, precio_compra, precio_venta,
-                             stock_actual, stock_minimo, stock_maximo, ubicacion_anaquel, estatus)
-                        VALUES
-                            (@codigo, @nombre, @descripcion, @marca, @presentacion,
-                             @categoria_id, @unidad, @precio_compra, @precio_venta,
-                             @stock_actual, @stock_minimo, @stock_maximo, @ubicacion, 'Activo')",
-                        new MySqlParameter("@codigo", codigo),
-                        new MySqlParameter("@nombre", nombre),
-                        new MySqlParameter("@descripcion", descripcion ?? (object)DBNull.Value),
-                        new MySqlParameter("@marca", marca ?? (object)DBNull.Value),
-                        new MySqlParameter("@presentacion", presentacion ?? (object)DBNull.Value),
-                        new MySqlParameter("@categoria_id", categoriaId),
-                        new MySqlParameter("@unidad", unidad),
-                        new MySqlParameter("@precio_compra", precioCompra),
-                        new MySqlParameter("@precio_venta", precioVenta),
-                        new MySqlParameter("@stock_actual", stockActual),
-                        new MySqlParameter("@stock_minimo", stockMinimo),
-                        new MySqlParameter("@stock_maximo", stockMaximo),
-                        new MySqlParameter("@ubicacion", ubicacion ?? (object)DBNull.Value));
+                    db.Insert("producto", new BsonDocument
+                    {
+                        { "_id", codigo },
+                        { "codigo_barras", codigo },
+                        { "nombre", nombre },
+                        { "descripcion", Mql.Valor(descripcion) },
+                        { "marca", Mql.Valor(marca) },
+                        { "presentacion", Mql.Valor(presentacion) },
+                        { "categoria_id", categoriaId },
+                        { "unidad_medida", unidad },
+                        { "precio_compra", precioCompra },
+                        { "precio_venta", precioVenta },
+                        { "stock_actual", stockActual },
+                        { "stock_minimo", stockMinimo },
+                        { "stock_maximo", stockMaximo },
+                        { "ubicacion_anaquel", Mql.Valor(ubicacion) },
+                        { "estatus", "Activo" },
+                        { "requiere_control_temperatura", false },
+                        { "temperatura_minima", BsonNull.Value },
+                        { "temperatura_maxima", BsonNull.Value },
+                        { "temperatura_optima", BsonNull.Value }
+                    });
 
                     // ========================================
                     // REGISTRAR AUDITORÍA
@@ -478,7 +446,7 @@ namespace SistemaTienda
                 this.DialogResult = true;
                 this.Close();
             }
-            catch (MySqlException sqlEx) when (sqlEx.Number == 1062)
+            catch (MongoDB.Driver.MongoWriteException wex) when (wex.WriteError?.Category == MongoDB.Driver.ServerErrorCategory.DuplicateKey)
             {
                 MessageBox.Show("Ya existe un producto con ese código de barras.", "Duplicado",
                     MessageBoxButton.OK, MessageBoxImage.Warning);

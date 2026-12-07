@@ -1,4 +1,4 @@
-﻿using MySqlConnector;
+﻿using MongoDB.Bson;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -252,8 +252,7 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                int count = Convert.ToInt32(db.ExecuteScalar(
-                    "SELECT COUNT(*) FROM v_productos_stock_bajo"));
+                int count = (int)db.Count("v_productos_stock_bajo");
 
                 if (pnlAlertaCarrito != null)
                     pnlAlertaCarrito.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -277,8 +276,7 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                int count = Convert.ToInt32(db.ExecuteScalar(
-                    "SELECT COUNT(*) FROM v_productos_stock_bajo"));
+                int count = (int)db.Count("v_productos_stock_bajo");
 
                 if (count > 0)
                 {
@@ -308,11 +306,7 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                var dt = db.ExecuteQuery(
-                    @"SELECT codigo_barras, nombre_producto, categoria_id, categoria,
-                     precio_compra, stock_actual, stock_minimo,
-                     cantidad_faltante, cantidad_sugerida, estado_stock
-              FROM v_productos_stock_bajo");
+                var dt = db.Find("v_productos_stock_bajo");
 
                 var lista = new List<CarritoTemporalItem>();
                 decimal tot = 0;
@@ -493,8 +487,7 @@ namespace SistemaTienda
         {
             try
             {
-                var dt = new DatabaseManager().ExecuteQuery(
-                    "SELECT id_proveedor,nombre_comercial,telefono,email FROM proveedor WHERE estado_proveedor='Activo' ORDER BY nombre_comercial");
+                var dt = new DatabaseManager().Find("proveedor", "{ estado_proveedor: 'Activo' }", "{ nombre_comercial: 1 }");
 
                 var lista = dt.Rows.Cast<System.Data.DataRow>().Select(r => new Proveedor
                 {
@@ -519,7 +512,7 @@ namespace SistemaTienda
                 cmbCategoriasProductos.Items.Clear();
                 cmbCategoriasProductos.Items.Add("Todas las categorías");
 
-                var dt = new DatabaseManager().ExecuteQuery("SELECT nombre FROM categoria WHERE estado='Activo' ORDER BY nombre");
+                var dt = new DatabaseManager().Find("categoria", "{ estado: 'Activo' }", "{ nombre: 1 }");
                 foreach (System.Data.DataRow row in dt.Rows)
                     cmbCategoriasProductos.Items.Add(row["nombre"].ToString());
 
@@ -534,20 +527,24 @@ namespace SistemaTienda
             {
                 if (dgProductosDisponibles == null) return;
                 busqueda = busqueda ?? "";
-                string sql = @"SELECT p.codigo_barras, p.nombre, c.nombre AS categoria,
-                                      p.precio_compra, p.precio_venta, p.stock_actual, p.stock_minimo
-                               FROM producto p
-                               LEFT JOIN categoria c ON p.categoria_id = c.id_categoria
-                               WHERE p.estatus = 'Activo'";
-
-                var pars = new List<MySqlParameter>();
+                var filtro = new BsonDocument();
                 if (!string.IsNullOrEmpty(categoria) && categoria != "Todas las categorías")
-                { sql += " AND c.nombre=@cat"; pars.Add(new MySqlParameter("@cat", categoria)); }
+                    filtro["categoria"] = categoria;
                 if (!string.IsNullOrEmpty(busqueda))
-                { sql += " AND (p.nombre LIKE @bus OR p.codigo_barras LIKE @bus)"; pars.Add(new MySqlParameter("@bus", $"%{busqueda}%")); }
-                sql += " ORDER BY p.nombre";
+                    filtro["$or"] = new BsonArray
+                    {
+                        new BsonDocument("nombre", new BsonRegularExpression(Mql.Like(busqueda), "i")),
+                        new BsonDocument("codigo_barras", new BsonRegularExpression(Mql.Like(busqueda), "i"))
+                    };
 
-                var dt = new DatabaseManager().ExecuteQuery(sql, pars.ToArray());
+                var dt = new DatabaseManager().Aggregate("producto", @"[
+                    { $match: { estatus: 'Activo' } },
+                    { $lookup: { from: 'categoria', localField: 'categoria_id', foreignField: '_id', as: 'c' } },
+                    { $set: { categoria: { $ifNull: [ { $first: '$c.nombre' }, null ] } } },
+                    { $match: @0 },
+                    { $sort: { nombre: 1 } },
+                    { $project: { codigo_barras: 1, nombre: 1, categoria: 1, precio_compra: 1,
+                                  precio_venta: 1, stock_actual: 1, stock_minimo: 1 } } ]", filtro);
                 var lista = dt.Rows.Cast<System.Data.DataRow>().Select(r => new ProductoDisponible
                 {
                     CodigoBarras = r["codigo_barras"].ToString(),
@@ -643,8 +640,7 @@ namespace SistemaTienda
 
                 foreach (var p in productos)
                 {
-                    var dt = db.ExecuteQuery("SELECT precio_compra,precio_venta,nombre FROM producto WHERE codigo_barras=@c",
-                        new MySqlParameter("@c", p.CodigoBarras));
+                    var dt = db.Find("producto", "{ _id: @0 }", null, 0, p.CodigoBarras);
                     if (dt.Rows.Count == 0) continue;
 
                     decimal baseCompra = Convert.ToDecimal(dt.Rows[0]["precio_compra"]);
@@ -672,8 +668,8 @@ namespace SistemaTienda
                 if (res == MessageBoxResult.Yes)
                 {
                     foreach (var (cod, compra, venta) in updates)
-                        db.ExecuteNonQuery("UPDATE producto SET precio_compra=@c,precio_venta=@v WHERE codigo_barras=@k",
-                            new MySqlParameter("@c", compra), new MySqlParameter("@v", venta), new MySqlParameter("@k", cod));
+                        db.Update("producto", "{ _id: @2 }", "{ $set: { precio_compra: @0, precio_venta: @1 } }",
+                            compra, decimal.Round(venta, 2), cod);
                     MessageBox.Show($"✅ Se actualizaron {updates.Count} productos", "Actualización", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
             }
@@ -721,68 +717,59 @@ namespace SistemaTienda
                 try
                 {
                     string folio = "";
-                    string fechaActual = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                    DateTime? fv = fechaVencimiento?.Date;
 
                     if (modoEdicion && !string.IsNullOrEmpty(ordenActualFolio))
                     {
-                        var cmd = scope.CrearComando();
-                        cmd.CommandText = @"UPDATE orden_compra
-                            SET proveedor_id=@pid, monto_solicitado=@monto, forma_pago=@fp,
-                                plazo_dias=@plazo, fecha_vencimiento=@fv
-                            WHERE folio_orden=@folio";
-                        cmd.Parameters.AddWithValue("@pid", idProveedor);
-                        cmd.Parameters.AddWithValue("@monto", total);
-                        cmd.Parameters.AddWithValue("@fp", formaPago);
-                        cmd.Parameters.AddWithValue("@plazo", (object)plazoDias ?? DBNull.Value);
-                        cmd.Parameters.AddWithValue("@fv", fechaVencimiento?.ToString("yyyy-MM-dd") ?? (object)DBNull.Value);
-                        cmd.Parameters.AddWithValue("@folio", ordenActualFolio);
-                        cmd.ExecuteNonQuery();
+                        scope.Update("orden_compra", "{ _id: @0 }",
+                            "{ $set: { proveedor_id: @1, monto_solicitado: @2, forma_pago: @3, plazo_dias: @4, fecha_vencimiento: @5 } }",
+                            ordenActualFolio, idProveedor, total, formaPago, plazoDias, fv);
                         folio = ordenActualFolio;
                     }
                     else
                     {
                         string year = DateTime.Now.ToString("yyyy");
-                        int count = Convert.ToInt32(db.ExecuteScalar(
-                            "SELECT COUNT(*) FROM orden_compra WHERE folio_orden LIKE @p",
-                            new MySqlParameter("@p", $"OCT-{year}-%")));
+                        long count = db.Count("orden_compra", "{ folio_orden: { $regex: @0 } }", $"^OCT-{year}-");
                         folio = $"OCT-{year}-{count + 1:D9}";
 
-                        var cmd = scope.CrearComando();
-                        cmd.CommandText = @"INSERT INTO orden_compra
-                            (folio_orden,fecha_creacion,proveedor_id,empleado_creo_id,
-                             forma_pago,plazo_dias,fecha_vencimiento,monto_solicitado,estado)
-                            VALUES(@folio,@fecha,@pid,@emp,@fp,@plazo,@fv,@monto,'Creado')";
-                        cmd.Parameters.AddWithValue("@folio", folio);
-                        cmd.Parameters.AddWithValue("@fecha", fechaActual);
-                        cmd.Parameters.AddWithValue("@pid", idProveedor);
-                        cmd.Parameters.AddWithValue("@emp", SesionActual.IdEmpleado);
-                        cmd.Parameters.AddWithValue("@fp", formaPago);
-                        cmd.Parameters.AddWithValue("@plazo", (object)plazoDias ?? DBNull.Value);
-                        cmd.Parameters.AddWithValue("@fv", fechaVencimiento?.ToString("yyyy-MM-dd") ?? (object)DBNull.Value);
-                        cmd.Parameters.AddWithValue("@monto", total);
-                        cmd.ExecuteNonQuery();
+                        scope.Insert("orden_compra", new BsonDocument
+                        {
+                            { "_id", folio },
+                            { "folio_orden", folio },
+                            { "fecha_creacion", Mql.Ahora },
+                            { "fecha_recepcion", BsonNull.Value },
+                            { "proveedor_id", idProveedor },
+                            { "empleado_creo_id", SesionActual.IdEmpleado },
+                            { "empleado_recibio_id", BsonNull.Value },
+                            { "forma_pago", formaPago },
+                            { "plazo_dias", Mql.Valor(plazoDias) },
+                            { "fecha_vencimiento", Mql.Valor(fv) },
+                            { "monto_solicitado", total },
+                            { "monto_recibido", BsonNull.Value },
+                            { "estado", "Creado" },
+                            { "observaciones", BsonNull.Value }
+                        });
+
+                        // Auditoría (antes: trigger trg_orden_compra_insert)
+                        scope.Auditar("INSERT", "orden_compra", folio, null,
+                            $"Orden creada | Proveedor: {idProveedor} | Monto: ${total:0.00} | Pago: {formaPago}");
                     }
 
                     if (modoEdicion && !string.IsNullOrEmpty(ordenActualFolio))
-                    {
-                        var del = scope.CrearComando();
-                        del.CommandText = "DELETE FROM detalle_orden_compra WHERE folio_orden=@folio";
-                        del.Parameters.AddWithValue("@folio", ordenActualFolio);
-                        del.ExecuteNonQuery();
-                    }
+                        scope.Delete("detalle_orden_compra", "{ folio_orden: @0 }", ordenActualFolio);
 
                     foreach (var prod in productosEnOrden)
                     {
-                        var det = scope.CrearComando();
-                        det.CommandText = @"INSERT INTO detalle_orden_compra
-                            (folio_orden,producto_id,cantidad_solicitada,precio_unitario,subtotal_solicitado)
-                            VALUES(@folio,@pid,@cant,@precio,@sub)";
-                        det.Parameters.AddWithValue("@folio", folio);
-                        det.Parameters.AddWithValue("@pid", prod.CodigoBarras);
-                        det.Parameters.AddWithValue("@cant", prod.CantidadSolicitada);
-                        det.Parameters.AddWithValue("@precio", prod.PrecioUnitario);
-                        det.Parameters.AddWithValue("@sub", prod.SubtotalSolicitado);
-                        det.ExecuteNonQuery();
+                        scope.Insert("detalle_orden_compra", new BsonDocument
+                        {
+                            { "folio_orden", folio },
+                            { "producto_id", prod.CodigoBarras },
+                            { "cantidad_solicitada", prod.CantidadSolicitada },
+                            { "cantidad_recibida", 0 },
+                            { "precio_unitario", prod.PrecioUnitario },
+                            { "subtotal_solicitado", prod.SubtotalSolicitado },
+                            { "subtotal_recibido", BsonNull.Value }
+                        });
                     }
 
                     scope.Commit();
@@ -820,19 +807,12 @@ namespace SistemaTienda
             try
             {
                 if (dgCompras == null) return;
-                string sql = @"SELECT oc.folio_orden, oc.proveedor_id,
-                                      p.nombre_comercial AS nombre_proveedor,
-                                      oc.monto_solicitado AS total, oc.estado,
-                                      oc.fecha_creacion, oc.fecha_recepcion
-                               FROM orden_compra oc
-                               LEFT JOIN proveedor p ON oc.proveedor_id = p.id_proveedor
-                               WHERE 1=1";
-                var pars = new List<MySqlParameter>();
+                var filtro = new BsonDocument();
                 if (filtroEstado != "TODOS" && filtroEstado != "Todos los estados")
-                { sql += " AND oc.estado=@est"; pars.Add(new MySqlParameter("@est", filtroEstado)); }
-                sql += " ORDER BY oc.fecha_creacion DESC";
+                    filtro["estado"] = filtroEstado;
 
-                var dt = new DatabaseManager().ExecuteQuery(sql, pars.ToArray());
+                var dt = new DatabaseManager().Aggregate("orden_compra",
+                    $"[ {{ $match: @0 }}, {{ $sort: {{ fecha_creacion: -1 }} }}, {OrdenConProveedor} ]", filtro);
                 dgCompras.ItemsSource = dt.Rows.Cast<System.Data.DataRow>().Select(r => new OrdenCompra
                 {
                     FolioOrden = r["folio_orden"]?.ToString() ?? "N/A",
@@ -858,11 +838,13 @@ namespace SistemaTienda
             try
             {
                 if (txtResumen == null) return;
-                var dt = new DatabaseManager().ExecuteQuery(@"SELECT COUNT(*) AS tot,
-                    SUM(CASE WHEN estado='Creado'    THEN 1 ELSE 0 END) AS cre,
-                    SUM(CASE WHEN estado='Procesado' THEN 1 ELSE 0 END) AS pro,
-                    SUM(CASE WHEN estado='Recibido'  THEN 1 ELSE 0 END) AS rec
-                    FROM orden_compra");
+                var dt = new DatabaseManager().Aggregate("orden_compra", @"[ { $group: {
+                    _id: null,
+                    tot: { $sum: 1 },
+                    cre: { $sum: { $cond: [ { $eq: ['$estado', 'Creado'] }, 1, 0 ] } },
+                    pro: { $sum: { $cond: [ { $eq: ['$estado', 'Procesado'] }, 1, 0 ] } },
+                    rec: { $sum: { $cond: [ { $eq: ['$estado', 'Recibido'] }, 1, 0 ] } } } } ]");
+                if (dt.Rows.Count == 0) txtResumen.Text = "0 órdenes — 0 creadas, 0 procesadas, 0 recibidas";
                 if (dt.Rows.Count > 0)
                 {
                     var r = dt.Rows[0];
@@ -874,6 +856,13 @@ namespace SistemaTienda
 
         private static int NV(object o) => o == DBNull.Value ? 0 : Convert.ToInt32(o);
 
+        /// <summary>Orden de compra con el nombre del proveedor (antes: LEFT JOIN proveedor).</summary>
+        private const string OrdenConProveedor = @"
+            { $lookup: { from: 'proveedor', localField: 'proveedor_id', foreignField: '_id', as: 'p' } },
+            { $project: { folio_orden: 1, proveedor_id: 1,
+                          nombre_proveedor: { $ifNull: [ { $first: '$p.nombre_comercial' }, null ] },
+                          total: '$monto_solicitado', estado: 1, fecha_creacion: 1, fecha_recepcion: 1 } }";
+
         private void CargarDetalleOrden(string folio)
         {
             try
@@ -882,14 +871,14 @@ namespace SistemaTienda
                 PanelDetalleCompra.Children.Clear();
 
                 var db = new DatabaseManager();
-                var dt = db.ExecuteQuery(@"SELECT doc.folio_orden, doc.producto_id,
-                        p.nombre AS nombre_producto, p.codigo_barras,
-                        doc.cantidad_solicitada, doc.cantidad_recibida,
-                        doc.precio_unitario, doc.subtotal_solicitado, doc.subtotal_recibido
-                    FROM detalle_orden_compra doc
-                    LEFT JOIN producto p ON doc.producto_id = p.codigo_barras
-                    WHERE doc.folio_orden=@folio",
-                    new MySqlParameter("@folio", folio));
+                var dt = db.Aggregate("detalle_orden_compra", @"[
+                    { $match: { folio_orden: @0 } },
+                    { $lookup: { from: 'producto', localField: 'producto_id', foreignField: '_id', as: 'p' } },
+                    { $project: { folio_orden: 1, producto_id: 1,
+                        nombre_producto: { $ifNull: [ { $first: '$p.nombre' }, null ] },
+                        codigo_barras: { $ifNull: [ { $first: '$p.codigo_barras' }, null ] },
+                        cantidad_solicitada: 1, cantidad_recibida: 1, precio_unitario: 1,
+                        subtotal_solicitado: 1, subtotal_recibido: 1 } } ]", folio);
 
                 var detalles = dt.Rows.Cast<System.Data.DataRow>().Select(r => new DetalleOrdenCompra
                 {
@@ -904,13 +893,8 @@ namespace SistemaTienda
                     SubtotalRecibido = r["subtotal_recibido"] == DBNull.Value ? 0 : Convert.ToDecimal(r["subtotal_recibido"])
                 }).ToList();
 
-                var dtOrden = db.ExecuteQuery(@"SELECT oc.folio_orden, oc.fecha_creacion,
-                        oc.proveedor_id, oc.monto_solicitado AS total, oc.estado,
-                        oc.fecha_recepcion, p.nombre_comercial AS nombre_proveedor
-                    FROM orden_compra oc
-                    LEFT JOIN proveedor p ON oc.proveedor_id = p.id_proveedor
-                    WHERE oc.folio_orden=@folio",
-                    new MySqlParameter("@folio", folio));
+                var dtOrden = db.Aggregate("orden_compra",
+                    $"[ {{ $match: {{ _id: @0 }} }}, {OrdenConProveedor} ]", folio);
 
                 if (dtOrden.Rows.Count > 0)
                 {
@@ -971,9 +955,8 @@ namespace SistemaTienda
                 var db = new DatabaseManager();
 
                 // Leer info de la orden para auditoría
-                var dtInfo = db.ExecuteQuery(
-                    "SELECT forma_pago, plazo_dias, proveedor_id, monto_solicitado FROM orden_compra WHERE folio_orden = @f",
-                    new MySqlParameter("@f", ordenSeleccionada.FolioOrden));
+                var dtInfo = db.Find("orden_compra", "{ _id: @0 }", null, 0, ordenSeleccionada.FolioOrden);
+                string estadoAnterior = dtInfo.Rows.Count > 0 ? dtInfo.Rows[0]["estado"].ToString() : "";
 
                 string formaPago = "";
                 int? plazoDias = null;
@@ -1005,26 +988,33 @@ namespace SistemaTienda
                 }
 
                 // Actualizar el estado de la orden (solo si llegamos aquí)
-                db.ExecuteNonQuery(@"UPDATE orden_compra
-                    SET estado = @est, 
-                        fecha_recepcion = @fecha, 
-                        empleado_recibio_id = @emp
-                    WHERE folio_orden = @folio",
-                    new MySqlParameter("@est", nuevoEstado),
-                    new MySqlParameter("@fecha", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")),
-                    new MySqlParameter("@emp", SesionActual.IdEmpleado),
-                    new MySqlParameter("@folio", ordenSeleccionada.FolioOrden));
+                db.Update("orden_compra", "{ _id: @0 }",
+                    "{ $set: { estado: @1, fecha_recepcion: @2, empleado_recibio_id: @3 } }",
+                    ordenSeleccionada.FolioOrden, nuevoEstado, Mql.Ahora, SesionActual.IdEmpleado);
+
+                // Auditoría (antes: trigger trg_orden_compra_update)
+                if (estadoAnterior != nuevoEstado)
+                    db.Auditar("UPDATE", "orden_compra", ordenSeleccionada.FolioOrden,
+                        $"Estado: {estadoAnterior}", $"Estado: {nuevoEstado}");
 
                 // Crear cuenta por pagar si aplica (solo cuando se recibe la orden)
                 if (nuevoEstado == "Recibido" && formaPago == "Crédito" && plazoDias.HasValue)
                 {
-                    db.ExecuteNonQuery(@"INSERT INTO cuenta_por_pagar
-                        (orden_compra_id, proveedor_id, monto, fecha_compra, fecha_vencimiento, estado)
-                        VALUES(@oid, @pid, @monto, CURDATE(), @fv, 'Pendiente')",
-                        new MySqlParameter("@oid", ordenSeleccionada.FolioOrden),
-                        new MySqlParameter("@pid", proveedorId),
-                        new MySqlParameter("@monto", montoSolicitado),
-                        new MySqlParameter("@fv", DateTime.Now.AddDays(plazoDias.Value).ToString("yyyy-MM-dd")));
+                    int idCuenta = db.SiguienteId("cuenta_por_pagar");
+                    db.Insert("cuenta_por_pagar", new BsonDocument
+                    {
+                        { "_id", idCuenta },
+                        { "id_cuenta", idCuenta },
+                        { "orden_compra_id", ordenSeleccionada.FolioOrden },
+                        { "proveedor_id", proveedorId },
+                        { "monto", montoSolicitado },
+                        { "fecha_compra", Mql.Hoy },
+                        { "fecha_vencimiento", Mql.Hoy.AddDays(plazoDias.Value) },
+                        { "estado", "Pendiente" },
+                        { "fecha_pago", BsonNull.Value },
+                        { "metodo_pago", BsonNull.Value },
+                        { "referencia_pago", BsonNull.Value }
+                    });
                 }
 
                 MessageBox.Show($"✅ Orden marcada como {nuevoEstado} correctamente\n\nEl stock y los precios se actualizaron según lo confirmado.",
@@ -1053,21 +1043,16 @@ namespace SistemaTienda
                 var db = new DatabaseManager();
 
                 // Cargar detalles de la orden con información de categoría
-                var dt = db.ExecuteQuery(@"
-                    SELECT 
-                        doc.producto_id, 
-                        p.nombre, 
-                        doc.cantidad_solicitada,
-                        doc.cantidad_recibida, 
-                        doc.precio_unitario,
-                        c.id_categoria,
-                        c.margen_minimo,
-                        c.nombre as categoria_nombre
-                    FROM detalle_orden_compra doc
-                    LEFT JOIN producto p ON doc.producto_id = p.codigo_barras
-                    LEFT JOIN categoria c ON p.categoria_id = c.id_categoria
-                    WHERE doc.folio_orden = @folio",
-                    new MySqlParameter("@folio", folioOrden));
+                var dt = db.Aggregate("detalle_orden_compra", @"[
+                    { $match: { folio_orden: @0 } },
+                    { $lookup: { from: 'producto', localField: 'producto_id', foreignField: '_id', as: 'p' } },
+                    { $lookup: { from: 'categoria', localField: 'p.categoria_id', foreignField: '_id', as: 'c' } },
+                    { $project: { producto_id: 1,
+                        nombre: { $ifNull: [ { $first: '$p.nombre' }, null ] },
+                        cantidad_solicitada: 1, cantidad_recibida: 1, precio_unitario: 1,
+                        id_categoria: { $ifNull: [ { $first: '$c.id_categoria' }, null ] },
+                        margen_minimo: { $ifNull: [ { $first: '$c.margen_minimo' }, null ] },
+                        categoria_nombre: { $ifNull: [ { $first: '$c.nombre' }, null ] } } } ]", folioOrden);
 
                 if (dt.Rows.Count == 0) return false;
 
@@ -1322,18 +1307,14 @@ namespace SistemaTienda
                         if (cantidadAdicional == 0 && precioReal == precioSolicitadoBD) continue;
 
                         // 1. Actualizar detalle_orden_compra
-                        var cmd = scope.CrearComando();
-                        cmd.CommandText = @"UPDATE detalle_orden_compra
-                            SET cantidad_recibida = @cr, 
-                                subtotal_recibido = @sr,
-                                precio_unitario = @precio_real
-                            WHERE folio_orden = @folio AND producto_id = @pid";
-                        cmd.Parameters.AddWithValue("@cr", cantRecibida);
-                        cmd.Parameters.AddWithValue("@sr", cantRecibida * precioReal);
-                        cmd.Parameters.AddWithValue("@precio_real", precioReal);
-                        cmd.Parameters.AddWithValue("@folio", folioOrden);
-                        cmd.Parameters.AddWithValue("@pid", productoId);
-                        cmd.ExecuteNonQuery();
+                        scope.Update("detalle_orden_compra", "{ folio_orden: @0, producto_id: @1 }",
+                            "{ $set: { cantidad_recibida: @2, subtotal_recibido: @3, precio_unitario: @4 } }",
+                            folioOrden, productoId, cantRecibida, cantRecibida * precioReal, precioReal);
+
+                        // Entrada de stock (antes: trigger trg_actualizar_stock_orden)
+                        if (cantidadAdicional != 0)
+                            scope.Update("producto", "{ _id: @0 }", "{ $inc: { stock_actual: @1 } }",
+                                productoId, cantidadAdicional);
 
                         // 2. Si el precio cambió, actualizar producto y recalcular precio de venta
                         if (precioReal != precioSolicitadoBD && precioReal > 0)
@@ -1341,9 +1322,8 @@ namespace SistemaTienda
                             decimal nuevoPrecioVenta = precioReal * (1 + margenMinimo / 100);
 
                             // Obtener valores anteriores para auditoría
-                            var dtOld = db.ExecuteQuery(
-                                "SELECT precio_compra, precio_venta, nombre FROM producto WHERE codigo_barras = @codigo",
-                                new MySqlParameter("@codigo", productoId));
+                            var dtOld = DatabaseManager.ToDataTable(new[] { scope.FindOne("producto", "{ _id: @0 }", productoId) }
+                                .Where(d => d != null));
 
                             decimal oldCompra = 0, oldVenta = 0;
                             string nombreProducto = "";
@@ -1354,15 +1334,8 @@ namespace SistemaTienda
                                 nombreProducto = dtOld.Rows[0]["nombre"].ToString();
                             }
 
-                            var cmdUpdateProducto = scope.CrearComando();
-                            cmdUpdateProducto.CommandText = @"UPDATE producto 
-                                SET precio_compra = @precio_compra, 
-                                    precio_venta = @precio_venta
-                                WHERE codigo_barras = @codigo";
-                            cmdUpdateProducto.Parameters.AddWithValue("@precio_compra", precioReal);
-                            cmdUpdateProducto.Parameters.AddWithValue("@precio_venta", nuevoPrecioVenta);
-                            cmdUpdateProducto.Parameters.AddWithValue("@codigo", productoId);
-                            cmdUpdateProducto.ExecuteNonQuery();
+                            scope.Update("producto", "{ _id: @0 }", "{ $set: { precio_compra: @1, precio_venta: @2 } }",
+                                productoId, precioReal, decimal.Round(nuevoPrecioVenta, 2));
 
                             preciosActualizados.Add($"📦 {nombreProducto}: ${oldCompra:F2} → ${precioReal:F2} (Margen: {margenMinimo:F0}%) | Venta: ${oldVenta:F2} → ${nuevoPrecioVenta:F2}");
                         }

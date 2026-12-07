@@ -1,4 +1,4 @@
-﻿using MySqlConnector;
+﻿using MongoDB.Bson;
 using System;
 using System.Data;
 using System.Windows;
@@ -33,8 +33,7 @@ namespace SistemaTienda
         {
             try
             {
-                string sql = "SELECT * FROM v_cuentas_pendientes ORDER BY fecha_vencimiento";
-                var dataTable = db.ExecuteQuery(sql);
+                var dataTable = db.Find("v_cuentas_pendientes", "{}", "{ fecha_vencimiento: 1 }");
                 dgCuentasPendientes.ItemsSource = dataTable.DefaultView;
                 txtTotalPendientesRegistros.Text = $"{dataTable.Rows.Count} registros";
             }
@@ -51,8 +50,7 @@ namespace SistemaTienda
         {
             try
             {
-                string sql = "SELECT * FROM v_cuentas_por_vencer ORDER BY fecha_vencimiento";
-                var dataTable = db.ExecuteQuery(sql);
+                var dataTable = db.Find("v_cuentas_por_vencer", "{}", "{ fecha_vencimiento: 1 }");
                 dgCuentasPorVencer.ItemsSource = dataTable.DefaultView;
                 txtTotalPorVencerRegistros.Text = $"{dataTable.Rows.Count} registros";
             }
@@ -69,8 +67,7 @@ namespace SistemaTienda
         {
             try
             {
-                string sql = "SELECT * FROM v_cuentas_vencidas ORDER BY fecha_vencimiento";
-                var dataTable = db.ExecuteQuery(sql);
+                var dataTable = db.Find("v_cuentas_vencidas", "{}", "{ fecha_vencimiento: 1 }");
                 dgCuentasVencidas.ItemsSource = dataTable.DefaultView;
                 txtTotalVencidasRegistros.Text = $"{dataTable.Rows.Count} registros";
             }
@@ -87,8 +84,7 @@ namespace SistemaTienda
         {
             try
             {
-                string sql = "SELECT * FROM v_cuentas_pagadas ORDER BY fecha_pago DESC";
-                var dataTable = db.ExecuteQuery(sql);
+                var dataTable = db.Find("v_cuentas_pagadas", "{}", "{ fecha_pago: -1 }");
                 dgCuentasPagadas.ItemsSource = dataTable.DefaultView;
                 txtTotalPagadasRegistros.Text = $"{dataTable.Rows.Count} registros";
             }
@@ -106,8 +102,7 @@ namespace SistemaTienda
             try
             {
                 // Total pendiente
-                string sqlPendiente = "SELECT COALESCE(SUM(monto), 0) as total, COUNT(*) as cantidad FROM v_cuentas_pendientes";
-                var dtPendiente = db.ExecuteQuery(sqlPendiente);
+                var dtPendiente = db.Aggregate("v_cuentas_pendientes", "[ { $group: { _id: null, total: { $sum: '$monto' }, cantidad: { $sum: 1 } } } ]");
                 if (dtPendiente.Rows.Count > 0)
                 {
                     txtTotalPendiente.Text = Convert.ToDecimal(dtPendiente.Rows[0]["total"]).ToString("C2");
@@ -115,8 +110,7 @@ namespace SistemaTienda
                 }
 
                 // Total vencidas
-                string sqlVencidas = "SELECT COALESCE(SUM(monto), 0) as total, COUNT(*) as cantidad FROM v_cuentas_vencidas";
-                var dtVencidas = db.ExecuteQuery(sqlVencidas);
+                var dtVencidas = db.Aggregate("v_cuentas_vencidas", "[ { $group: { _id: null, total: { $sum: '$monto' }, cantidad: { $sum: 1 } } } ]");
                 if (dtVencidas.Rows.Count > 0)
                 {
                     txtTotalVencidas.Text = Convert.ToDecimal(dtVencidas.Rows[0]["total"]).ToString("C2");
@@ -124,8 +118,7 @@ namespace SistemaTienda
                 }
 
                 // Total por vencer
-                string sqlPorVencer = "SELECT COALESCE(SUM(monto), 0) as total, COUNT(*) as cantidad FROM v_cuentas_por_vencer";
-                var dtPorVencer = db.ExecuteQuery(sqlPorVencer);
+                var dtPorVencer = db.Aggregate("v_cuentas_por_vencer", "[ { $group: { _id: null, total: { $sum: '$monto' }, cantidad: { $sum: 1 } } } ]");
                 if (dtPorVencer.Rows.Count > 0)
                 {
                     txtTotalPorVencer.Text = Convert.ToDecimal(dtPorVencer.Rows[0]["total"]).ToString("C2");
@@ -133,8 +126,7 @@ namespace SistemaTienda
                 }
 
                 // Total pagadas
-                string sqlPagadas = "SELECT COALESCE(SUM(monto), 0) as total, COUNT(*) as cantidad FROM v_cuentas_pagadas";
-                var dtPagadas = db.ExecuteQuery(sqlPagadas);
+                var dtPagadas = db.Aggregate("v_cuentas_pagadas", "[ { $group: { _id: null, total: { $sum: '$monto' }, cantidad: { $sum: 1 } } } ]");
                 if (dtPagadas.Rows.Count > 0)
                 {
                     txtTotalPagadas.Text = Convert.ToDecimal(dtPagadas.Rows[0]["total"]).ToString("C2");
@@ -270,11 +262,11 @@ namespace SistemaTienda
                 {
                     string metodo = ((ComboBoxItem)cmbMetodo.SelectedItem).Tag.ToString();
                     string referencia = txtReferencia.Text.Trim();
-                    string fechaPago = dpFecha.SelectedDate?.ToString("yyyy-MM-dd") ?? DateTime.Today.ToString("yyyy-MM-dd");
+                    DateTime fechaPagoDt = dpFecha.SelectedDate?.Date ?? DateTime.Today;
+                    string fechaPago = fechaPagoDt.ToString("yyyy-MM-dd");
 
                     // Obtener información de la cuenta antes de pagar
-                    string sqlSelect = "SELECT monto, orden_compra_id FROM cuenta_por_pagar WHERE id_cuenta = @id_cuenta";
-                    var dtCuenta = db.ExecuteQuery(sqlSelect, new MySqlParameter("@id_cuenta", idCuenta));
+                    var dtCuenta = db.Find("cuenta_por_pagar", "{ _id: @0 }", null, 0, idCuenta);
                     decimal monto = 0;
                     string ordenCompraId = "";
                     if (dtCuenta.Rows.Count > 0)
@@ -283,21 +275,9 @@ namespace SistemaTienda
                         ordenCompraId = dtCuenta.Rows[0]["orden_compra_id"].ToString();
                     }
 
-                    string sql = @"UPDATE cuenta_por_pagar 
-                      SET estado = 'Pagada', 
-                          fecha_pago = @fecha_pago, 
-                          metodo_pago = @metodo, 
-                          referencia_pago = @referencia
-                      WHERE id_cuenta = @id_cuenta";
-
-                    MySqlParameter[] parameters = {
-            new MySqlParameter("@fecha_pago", fechaPago),
-            new MySqlParameter("@metodo", metodo),
-            new MySqlParameter("@referencia", referencia),
-            new MySqlParameter("@id_cuenta", idCuenta)
-        };
-
-                    int result = db.ExecuteNonQuery(sql, parameters);
+                    long result = db.Update("cuenta_por_pagar", "{ _id: @0 }",
+                        "{ $set: { estado: 'Pagada', fecha_pago: @1, metodo_pago: @2, referencia_pago: @3 } }",
+                        idCuenta, fechaPagoDt, metodo, referencia);
 
                     if (result > 0)
                     {

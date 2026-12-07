@@ -1,4 +1,4 @@
-﻿using MySqlConnector;
+﻿using MongoDB.Bson;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -353,9 +353,8 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                string sql = "SELECT COUNT(*) FROM categoria WHERE UPPER(nombre) = UPPER(@nombre)";
-                var result = db.ExecuteScalar(sql, new MySqlParameter("@nombre", nombreCategoria));
-                return Convert.ToInt32(result) > 0;
+                return db.Count("categoria", "{ nombre: { $regex: @0, $options: 'i' } }",
+                    $"^{Mql.Like(nombreCategoria)}$") > 0;
             }
             catch (Exception ex)
             {
@@ -368,11 +367,8 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                string sql = "SELECT COUNT(*) FROM categoria WHERE UPPER(nombre) = UPPER(@nombre) AND id_categoria != @id_excluir";
-                var result = db.ExecuteScalar(sql,
-                    new MySqlParameter("@nombre", nombreCategoria),
-                    new MySqlParameter("@id_excluir", idExcluir));
-                return Convert.ToInt32(result) > 0;
+                return db.Count("categoria", "{ nombre: { $regex: @0, $options: 'i' }, id_categoria: { $ne: @1 } }",
+                    $"^{Mql.Like(nombreCategoria)}$", idExcluir) > 0;
             }
             catch (Exception ex)
             {
@@ -385,20 +381,21 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                string sql = @"INSERT INTO categoria (nombre, descripcion, margen_minimo, fecha_creacion, estado) 
-                      VALUES (@nombre, @descripcion, @margen, @fecha_creacion, 'Activo')";
+                int idCategoria = db.SiguienteId("categoria");
+                db.Insert("categoria", new BsonDocument
+                {
+                    { "_id", idCategoria },
+                    { "id_categoria", idCategoria },
+                    { "nombre", nombre },
+                    { "descripcion", Mql.Valor(string.IsNullOrEmpty(descripcion) ? null : descripcion) },
+                    { "margen_minimo", margenMinimo },
+                    { "estado", "Activo" },
+                    { "fecha_creacion", Mql.Ahora }
+                });
 
-                db.ExecuteNonQuery(sql,
-                    new MySqlParameter("@nombre", nombre),
-                    new MySqlParameter("@descripcion", string.IsNullOrEmpty(descripcion) ? DBNull.Value : (object)descripcion),
-                    new MySqlParameter("@margen", margenMinimo),
-                    new MySqlParameter("@fecha_creacion", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
-
-                // ✅ Obtener ID de la nueva categoría
-                long idCategoria = db.GetLastInsertId();
-
-                // ✅ REGISTRAR AUDITORÍA - INSERT
-                string valorNuevo = $"Nombre: {nombre}, Margen: {margenMinimo}%";
+                // Auditoría (antes: trigger trg_categoria_insert)
+                db.Auditar("INSERT", "categoria", idCategoria, null,
+                    $"Categoría creada: {nombre} | Margen: {margenMinimo:0.00}%");
 
             }
             catch (Exception ex)
@@ -416,16 +413,18 @@ namespace SistemaTienda
                 // Obtener valores anteriores
                 var categoriaAnterior = ObtenerCategoriaPorId(idCategoria);
 
-                db.ExecuteNonQuery(
-                    "UPDATE categoria SET nombre = @nombre, descripcion = @descripcion, margen_minimo = @margen WHERE id_categoria = @id",
-                    new MySqlParameter("@nombre", nuevoNombre),
-                    new MySqlParameter("@descripcion", string.IsNullOrEmpty(descripcion) ? DBNull.Value : (object)descripcion),
-                    new MySqlParameter("@margen", margenMinimo),
-                    new MySqlParameter("@id", idCategoria));
+                db.Update("categoria", "{ _id: @0 }",
+                    "{ $set: { nombre: @1, descripcion: @2, margen_minimo: @3 } }",
+                    idCategoria, nuevoNombre, string.IsNullOrEmpty(descripcion) ? null : descripcion, margenMinimo);
 
-                // ✅ REGISTRAR AUDITORÍA - UPDATE
-                string valorAnterior = $"Nombre: {categoriaAnterior.Nombre}, Margen: {categoriaAnterior.MargenMinimo}%";
-                string valorNuevo = $"Nombre: {nuevoNombre}, Margen: {margenMinimo}%";
+                // Auditoría (antes: trigger trg_categoria_update)
+                if (categoriaAnterior != null &&
+                    (categoriaAnterior.Nombre != nuevoNombre || categoriaAnterior.MargenMinimo != margenMinimo))
+                {
+                    db.Auditar("UPDATE", "categoria", idCategoria,
+                        $"Nombre: {categoriaAnterior.Nombre} | Margen: {categoriaAnterior.MargenMinimo:0.00} | Estado: {categoriaAnterior.Estado}",
+                        $"Nombre: {nuevoNombre} | Margen: {margenMinimo:0.00} | Estado: {categoriaAnterior.Estado}");
+                }
             }
             catch (Exception ex)
             {
@@ -438,9 +437,7 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                var dataTable = db.ExecuteQuery(
-                    "SELECT id_categoria, nombre, descripcion, margen_minimo, fecha_creacion, estado FROM categoria WHERE id_categoria = @id",
-                    new MySqlParameter("@id", idCategoria));
+                var dataTable = db.Find("categoria", "{ _id: @0 }", null, 0, idCategoria);
 
                 if (dataTable.Rows.Count > 0)
                 {
@@ -468,8 +465,7 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                string sql = "SELECT id_categoria, nombre, descripcion, margen_minimo, fecha_creacion, estado FROM categoria ORDER BY nombre";
-                var dataTable = db.ExecuteQuery(sql);
+                var dataTable = db.Find("categoria", "{}", "{ nombre: 1 }");
                 var categorias = new List<Categoria>();
 
                 foreach (DataRow row in dataTable.Rows)
@@ -534,9 +530,14 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                db.ExecuteNonQuery("UPDATE categoria SET estado = @estado WHERE id_categoria = @id",
-                    new MySqlParameter("@estado", nuevoEstado),
-                    new MySqlParameter("@id", idCategoria));
+                var anterior = ObtenerCategoriaPorId(idCategoria);
+                db.Update("categoria", "{ _id: @0 }", "{ $set: { estado: @1 } }", idCategoria, nuevoEstado);
+
+                // Auditoría (antes: trigger trg_categoria_update)
+                if (anterior != null && anterior.Estado != nuevoEstado)
+                    db.Auditar("UPDATE", "categoria", idCategoria,
+                        $"Nombre: {anterior.Nombre} | Margen: {anterior.MargenMinimo:0.00} | Estado: {anterior.Estado}",
+                        $"Nombre: {anterior.Nombre} | Margen: {anterior.MargenMinimo:0.00} | Estado: {nuevoEstado}");
             }
             catch (Exception ex)
             {

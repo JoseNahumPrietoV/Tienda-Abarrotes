@@ -1,5 +1,5 @@
 ﻿using System.Data;
-using MySqlConnector;
+using MongoDB.Bson;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -171,8 +171,7 @@ namespace SistemaTienda
 
             try
             {
-                string sql = "SELECT stock_actual, stock_minimo, nombre FROM producto WHERE codigo_barras = @codigo";
-                var dt = new DatabaseManager().ExecuteQuery(sql, new MySqlParameter("@codigo", codigoBarras));
+                var dt = new DatabaseManager().Find("producto", "{ _id: @0 }", null, 0, codigoBarras);
 
                 if (dt.Rows.Count == 0)
                 {
@@ -221,24 +220,25 @@ namespace SistemaTienda
         // ========================================
         // CARGAR PRODUCTOS DESDE BD
         // ========================================
+        /// <summary>
+        /// Productos con el nombre de su categoría (antes: LEFT JOIN categoria).
+        /// filtroProducto se aplica antes del $lookup; filtroFinal después (puede usar "categoria").
+        /// </summary>
+        private static string ProductosVentaPipeline(string filtroProducto, string filtroFinal = "{}") => $@"[
+            {{ $match: {filtroProducto} }},
+            {{ $lookup: {{ from: 'categoria', localField: 'categoria_id', foreignField: '_id', as: 'c' }} }},
+            {{ $set: {{ categoria: {{ $ifNull: [ {{ $first: '$c.nombre' }}, 'Sin categoría' ] }} }} }},
+            {{ $match: {filtroFinal} }},
+            {{ $sort: {{ nombre: 1 }} }},
+            {{ $project: {{ codigo_barras: 1, nombre: 1, precio_venta: 1, stock_actual: 1, categoria: 1 }} }} ]";
+
         private void CargarProductos()
         {
             try
             {
                 var db = new DatabaseManager();
 
-                string sql = @"SELECT 
-                    p.codigo_barras,
-                    p.nombre,
-                    p.precio_venta,
-                    p.stock_actual,
-                    COALESCE(c.nombre, 'Sin categoría') as categoria
-                    FROM producto p
-                    LEFT JOIN categoria c ON p.categoria_id = c.id_categoria
-                    WHERE p.estatus = 'Activo'
-                    ORDER BY p.nombre";
-
-                var dataTable = db.ExecuteQuery(sql);
+                var dataTable = db.Aggregate("producto", ProductosVentaPipeline("{ estatus: 'Activo' }"));
                 dgProductosVenta.ItemsSource = dataTable.DefaultView;
 
                 if (txtInfoVenta != null)
@@ -258,12 +258,9 @@ namespace SistemaTienda
         {
             try
             {
-                string sql = "SELECT stock_actual FROM producto WHERE codigo_barras = @codigo";
-                MySqlParameter[] parametros = { new MySqlParameter("@codigo", codigoBarras) };
-
                 var db = new DatabaseManager();
-                var result = db.ExecuteScalar(sql, parametros);
-                return result != null ? Convert.ToInt32(result) : 0;
+                var producto = db.FindOne("producto", "{ _id: @0 }", codigoBarras);
+                return producto != null ? producto["stock_actual"].ToInt32() : 0;
             }
             catch
             {
@@ -451,11 +448,7 @@ namespace SistemaTienda
             try
             {
                 var db = new DatabaseManager();
-                var dt = db.ExecuteQuery(
-                    @"SELECT p.codigo_barras, p.nombre, p.precio_venta, p.stock_actual
-                      FROM producto p
-                      WHERE p.codigo_barras = @c AND p.estatus = 'Activo'",
-                    new MySqlParameter("@c", codigo));
+                var dt = db.Find("producto", "{ _id: @0, estatus: 'Activo' }", null, 0, codigo);
 
                 if (dt.Rows.Count == 0)
                 {
@@ -524,24 +517,11 @@ namespace SistemaTienda
 
             try
             {
-                string sql = @"SELECT 
-            p.codigo_barras,
-            p.nombre,
-            p.precio_venta,
-            p.stock_actual,
-            COALESCE(c.nombre, 'Sin categoría') as categoria
-            FROM producto p
-            LEFT JOIN categoria c ON p.categoria_id = c.id_categoria
-            WHERE (p.nombre LIKE @busqueda 
-                   OR p.codigo_barras LIKE @busqueda
-                   OR c.nombre LIKE @busqueda)
-            AND p.estatus = 'Activo'
-            ORDER BY p.nombre";
-
-                MySqlParameter[] parametros = { new MySqlParameter("@busqueda", $"%{textoBusqueda}%") };
-
                 var db = new DatabaseManager();
-                var dataTable = db.ExecuteQuery(sql, parametros);
+                var dataTable = db.Aggregate("producto",
+                    ProductosVentaPipeline("{ estatus: 'Activo' }",
+                        "{ $or: [ { nombre: { $regex: @0, $options: 'i' } }, { codigo_barras: { $regex: @0, $options: 'i' } }, { categoria: { $regex: @0, $options: 'i' } } ] }"),
+                    Mql.Like(textoBusqueda));
                 dgProductosVenta.ItemsSource = dataTable.DefaultView;
 
                 if (dataTable.Rows.Count == 0 && txtInfoVenta != null)
@@ -836,55 +816,55 @@ namespace SistemaTienda
             // ========================================
             // 6. REGISTRAR VENTA EN BD
             // Migrado a TransaccionScope - lee la conexión desde appsettings.json.5
-            // El stock lo actualiza el trigger trg_actualizar_stock_venta automáticamente.
+            // El descuento de stock (antes trigger trg_actualizar_stock_venta) y la auditoría
+            // (antes trg_venta_insert) se hacen dentro de la misma transacción.
             // ========================================
             long folioVenta = 0;
 
             using var scope = db.AbrirTransaccion();
             try
             {
-                var cmdVenta = scope.CrearComando();
-                cmdVenta.CommandText = @"
-                    INSERT INTO venta (
-                        fecha_hora, empleado_id, turno, subtotal, descuento, total,
-                        metodo_pago, pago_con, cambio, tipo_id_verificada, estado
-                    ) VALUES (
-                        NOW(), @empleado_id, @turno, @subtotal, @descuento, @total,
-                        @metodo_pago, @pago_con, @cambio, @tipo_id, 'Completada'
-                    )";
-                cmdVenta.Parameters.AddWithValue("@empleado_id", SesionActual.IdEmpleado);
-                cmdVenta.Parameters.AddWithValue("@turno", SesionActual.Turno);
-                cmdVenta.Parameters.AddWithValue("@subtotal", subtotal);
-                cmdVenta.Parameters.AddWithValue("@descuento", 0);
-                cmdVenta.Parameters.AddWithValue("@total", total);
-                cmdVenta.Parameters.AddWithValue("@metodo_pago", metodoPago);
-                cmdVenta.Parameters.AddWithValue("@pago_con", pagoConDecimal);
-                cmdVenta.Parameters.AddWithValue("@cambio", cambioDecimal);
-                cmdVenta.Parameters.AddWithValue("@tipo_id", tipoId);
+                int folio = scope.SiguienteId("venta");
+                folioVenta = folio;
 
-                cmdVenta.ExecuteNonQuery();
-                folioVenta = cmdVenta.LastInsertedId;
-
-                if (folioVenta == 0)
-                    throw new Exception("No se pudo obtener el folio de la venta");
+                scope.Insert("venta", new BsonDocument
+                {
+                    { "_id", folio },
+                    { "folio_venta", folio },
+                    { "fecha_hora", Mql.Ahora },
+                    { "empleado_id", SesionActual.IdEmpleado },
+                    { "turno", SesionActual.Turno },
+                    { "subtotal", subtotal },
+                    { "descuento", 0m },
+                    { "total", total },
+                    { "metodo_pago", metodoPago },
+                    { "pago_con", pagoConDecimal },
+                    { "cambio", cambioDecimal },
+                    { "tipo_id_verificada", tipoId },
+                    { "estado", "Completada" },
+                    { "motivo_cancelacion", BsonNull.Value },
+                    { "empleado_autorizo_cancelacion_id", BsonNull.Value },
+                    { "fecha_hora_cancelacion", BsonNull.Value }
+                });
 
                 foreach (var item in carrito)
                 {
-                    var cmdDetalle = scope.CrearComando();
-                    cmdDetalle.CommandText = @"
-                        INSERT INTO detalle_venta (
-                            folio_venta, producto_id, cantidad, precio_unitario, subtotal, total
-                        ) VALUES (
-                            @folio, @producto_id, @cantidad, @precio, @subtotal, @total
-                        )";
-                    cmdDetalle.Parameters.AddWithValue("@folio", folioVenta);
-                    cmdDetalle.Parameters.AddWithValue("@producto_id", item.CodigoBarras);
-                    cmdDetalle.Parameters.AddWithValue("@cantidad", item.Cantidad);
-                    cmdDetalle.Parameters.AddWithValue("@precio", item.Precio);
-                    cmdDetalle.Parameters.AddWithValue("@subtotal", item.Subtotal);
-                    cmdDetalle.Parameters.AddWithValue("@total", item.Subtotal);
-                    cmdDetalle.ExecuteNonQuery();
+                    scope.Insert("detalle_venta", new BsonDocument
+                    {
+                        { "folio_venta", folio },
+                        { "producto_id", item.CodigoBarras },
+                        { "cantidad", item.Cantidad },
+                        { "precio_unitario", item.Precio },
+                        { "descuento_aplicado", 0m },
+                        { "subtotal", item.Subtotal },
+                        { "total", item.Subtotal }
+                    });
+                    scope.Update("producto", "{ _id: @0 }", "{ $inc: { stock_actual: @1 } }",
+                        item.CodigoBarras, -item.Cantidad);
                 }
+
+                scope.Auditar("INSERT", "venta", folio, null,
+                    $"Venta registrada | Total: ${total:0.00} | Método: {metodoPago}");
 
                 scope.Commit();
 

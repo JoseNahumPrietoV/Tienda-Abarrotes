@@ -1,4 +1,4 @@
-﻿using MySqlConnector;
+﻿using MongoDB.Bson;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -27,10 +27,9 @@ namespace SistemaTienda
         {
             try
             {
-                string sql = @"SELECT id_empleado, CONCAT(nombre, ' ', apellido_paterno) as nombre
-                               FROM empleado
-                               ORDER BY nombre";
-                var dt = db.ExecuteQuery(sql);
+                var dt = db.Aggregate("empleado", @"[
+                    { $project: { id_empleado: 1, nombre: { $concat: ['$nombre', ' ', '$apellido_paterno'] } } },
+                    { $sort: { nombre: 1 } } ]");
 
                 cmbFiltroUsuario.Items.Clear();
                 cmbFiltroUsuario.Items.Add(new ComboBoxItem { Content = "Todos", Tag = "0" });
@@ -73,56 +72,34 @@ namespace SistemaTienda
                     usuarioId = itemUsuario.Tag?.ToString() ?? "0";
 
                 // La columna real en la BD se llama usuario_id (NO empleado_id)
-                string sql = @"
-                    SELECT 
-                        a.id_auditoria,
-                        DATE_FORMAT(a.fecha_hora, '%d/%m/%Y %H:%i:%s') as fecha_hora,
-                        COALESCE(
-                            NULLIF(a.usuario, ''),
-                            CONCAT(e.nombre, ' ', e.apellido_paterno),
-                            'SYSTEM'
-                        ) as usuario,
-                        a.accion,
-                        a.tabla_afectada,
-                        a.registro_afectado_id,
-                        a.valor_anterior,
-                        a.valor_nuevo,
-                        a.ip_address
-                    FROM auditoria a
-                    LEFT JOIN empleado e ON a.usuario_id = e.id_empleado
-                    WHERE a.fecha_hora BETWEEN @fecha_inicio AND @fecha_fin";
-
-                var parameters = new List<MySqlParameter>
+                var filtro = new BsonDocument("fecha_hora", new BsonDocument
                 {
-                    new MySqlParameter("@fecha_inicio", fechaInicio.ToString("yyyy-MM-dd HH:mm:ss")),
-                    new MySqlParameter("@fecha_fin", fechaFin.ToString("yyyy-MM-dd HH:mm:ss"))
-                };
-
+                    { "$gte", Mql.AFecha(fechaInicio) },
+                    { "$lte", Mql.AFecha(fechaFin) }
+                });
                 if (accion != "Todas" && !string.IsNullOrEmpty(accion))
-                {
-                    sql += " AND a.accion = @accion";
-                    parameters.Add(new MySqlParameter("@accion", accion));
-                }
-
+                    filtro["accion"] = accion;
                 if (tabla != "Todas" && !string.IsNullOrEmpty(tabla))
-                {
-                    sql += " AND a.tabla_afectada = @tabla";
-                    parameters.Add(new MySqlParameter("@tabla", tabla));
-                }
-
+                    filtro["tabla_afectada"] = tabla;
                 if (usuarioId == "-1")
-                {
-                    sql += " AND a.usuario_id = 0";
-                }
+                    filtro["usuario_id"] = 0;
                 else if (usuarioId != "0" && !string.IsNullOrEmpty(usuarioId))
-                {
-                    sql += " AND a.usuario_id = @usuario_id";
-                    parameters.Add(new MySqlParameter("@usuario_id", usuarioId));
-                }
+                    filtro["usuario_id"] = int.Parse(usuarioId);
 
-                sql += " ORDER BY a.fecha_hora DESC LIMIT 500";
-
-                var dt = db.ExecuteQuery(sql, parameters.ToArray());
+                var dt = db.Aggregate("auditoria", @"[
+                    { $match: @0 },
+                    { $sort: { fecha_hora: -1 } },
+                    { $limit: 500 },
+                    { $lookup: { from: 'empleado', localField: 'usuario_id', foreignField: '_id', as: 'e' } },
+                    { $project: {
+                        _id: 0,
+                        id_auditoria: 1,
+                        fecha_hora: { $dateToString: { date: '$fecha_hora', format: '%d/%m/%Y %H:%M:%S' } },
+                        usuario: { $cond: [
+                            { $gt: [ { $strLenCP: { $ifNull: ['$usuario', ''] } }, 0 ] }, '$usuario',
+                            { $ifNull: [ { $concat: [ { $first: '$e.nombre' }, ' ', { $first: '$e.apellido_paterno' } ] }, 'SYSTEM' ] } ] },
+                        accion: 1, tabla_afectada: 1, registro_afectado_id: 1,
+                        valor_anterior: 1, valor_nuevo: 1, ip_address: 1 } } ]", filtro);
                 DgAuditoria.ItemsSource = dt.DefaultView;
                 TxtContadorRegistros.Text = $"{dt.Rows.Count} registros";
 
