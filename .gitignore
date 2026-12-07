@@ -16,3 +16,6 @@ tienda.db
 # Python
 __pycache__/
 .venv/
+
+# Paquetes de Release (contienen la cadena de conexión)
+dist/
