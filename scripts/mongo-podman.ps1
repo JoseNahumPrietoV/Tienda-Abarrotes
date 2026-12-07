@@ -1,16 +1,15 @@
 ﻿<#
 .SYNOPSIS
-  Levanta MongoDB en Podman para la tienda de abarrotes.
+  Levanta MongoDB en Podman (o Docker) para la tienda de abarrotes.
 
 .DESCRIPTION
   Crea (o reinicia) el contenedor "tienda-mongo" con MongoDB 8 como replica set
   de un solo nodo (rs0). El replica set es necesario para usar transacciones,
   que reemplazan a las transacciones y triggers de MySQL (stock, auditoría).
 
-  Podman en Windows se conecta por SSH al Podman de Linux (conexión "linux"),
-  por eso:
-    - los datos usan un volumen con nombre (no rutas C:\)
-    - el puerto se publica en el host Linux: 172.22.0.1:27017
+  Usa Podman si está instalado y, si no, Docker. Los datos quedan en un volumen con
+  nombre (no rutas C:\), así funciona igual con Podman local, Podman conectado por SSH
+  a otro equipo (el puerto queda en la IP de ese equipo) o Docker Desktop.
 
 .EXAMPLE
   .\scripts\mongo-podman.ps1
@@ -25,6 +24,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. "$PSScriptRoot\comun.ps1"
+$motor = Get-MotorContenedores
+if ($motor -eq "docker") { Set-Alias -Name podman -Value docker -Scope Script }
 
 if ($Recrear) {
     podman rm -f $Nombre 2>$null | Out-Null
@@ -63,5 +65,5 @@ for ($i = 0; $i -lt 30; $i++) {
 
 podman exec $Nombre mongosh --quiet --eval "const s=rs.status(); print('replica set: ' + s.set + ' | estado: ' + s.members[0].stateStr + ' | versión: ' + db.version())"
 Write-Host ""
-Write-Host "Cadena de conexión desde Windows:"
-Write-Host "  mongodb://172.22.0.1:${Puerto}/?directConnection=true"
+Write-Host "Cadena de conexión ($motor):"
+Write-Host "  mongodb://$(Get-HostMongo $motor):${Puerto}/?directConnection=true"
