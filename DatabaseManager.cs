@@ -47,7 +47,7 @@ namespace SistemaTienda
         }
 
         public void Insert(string coleccion, BsonDocument doc) =>
-            _db.Col(coleccion).InsertOne(Session, doc);
+            _db.Col(coleccion).InsertOne(Session, Mql.RedondearImportes(doc));
 
         public long Update(string coleccion, string filtro, string cambios, params object[] args) =>
             _db.Col(coleccion).UpdateOne(Session, Mql.Doc(filtro, args), Mql.Doc(cambios, args)).ModifiedCount;
@@ -261,7 +261,8 @@ namespace SistemaTienda
         // ESCRITURA
         // ============================================================
 
-        public void Insert(string coleccion, BsonDocument doc) => Ejecutar(() => { Col(coleccion).InsertOne(doc); return 0; });
+        public void Insert(string coleccion, BsonDocument doc) =>
+            Ejecutar(() => { Col(coleccion).InsertOne(Mql.RedondearImportes(doc)); return 0; });
 
         public long Update(string coleccion, string filtro, string cambios, params object[] args) =>
             Ejecutar(() => Col(coleccion).UpdateOne(Mql.Doc(filtro, args), Mql.Doc(cambios, args)).ModifiedCount);
@@ -449,6 +450,32 @@ namespace SistemaTienda
         public static DateTime AFecha(DateTime d) => DateTime.SpecifyKind(d, DateTimeKind.Utc);
         public static DateTime ALocal(DateTime d) => DateTime.SpecifyKind(d, DateTimeKind.Unspecified);
 
+        /// <summary>
+        /// Redondea un importe a 2 decimales, como hacía MySQL al guardar en columnas DECIMAL(x,2)
+        /// (redondeo "half away from zero"). Decimal128 guarda el valor exacto, así que sin esto
+        /// un total = subtotal * 1.16 quedaría con 4 decimales (649.6000) y las sumas acumularían centavos.
+        /// </summary>
+        public static decimal Dinero(decimal valor) => Math.Round(valor, 2, MidpointRounding.AwayFromZero);
+
+        /// <summary>
+        /// Aplica la escala de las columnas DECIMAL originales a un documento antes de insertarlo:
+        /// 2 decimales para importes, precios y márgenes; 1 decimal para temperatura_* (DECIMAL(4,1)).
+        /// </summary>
+        public static BsonDocument RedondearImportes(BsonDocument doc)
+        {
+            foreach (var el in doc.Elements.ToList())
+            {
+                if (el.Value.IsDecimal128)
+                {
+                    int escala = el.Name.StartsWith("temperatura_") ? 1 : 2;
+                    doc[el.Name] = new BsonDecimal128(Math.Round((decimal)el.Value.AsDecimal128, escala, MidpointRounding.AwayFromZero));
+                }
+                else if (el.Value.IsBsonDocument)
+                    RedondearImportes(el.Value.AsBsonDocument);
+            }
+            return doc;
+        }
+
         public static BsonValue Valor(object o)
         {
             switch (o)
@@ -457,9 +484,9 @@ namespace SistemaTienda
                 case DBNull _: return BsonNull.Value;
                 case BsonValue b: return b;
                 case DateTime d: return new BsonDateTime(AFecha(d));
-                case decimal m: return new BsonDecimal128(m);
-                case double db: return new BsonDecimal128(Convert.ToDecimal(db));
-                case float f: return new BsonDecimal128(Convert.ToDecimal(f));
+                case decimal m: return new BsonDecimal128(Dinero(m));
+                case double db: return new BsonDecimal128(Dinero(Convert.ToDecimal(db)));
+                case float f: return new BsonDecimal128(Dinero(Convert.ToDecimal(f)));
                 case short s: return new BsonInt32(s);
                 case byte by: return new BsonInt32(by);
                 case string str: return new BsonString(str);
