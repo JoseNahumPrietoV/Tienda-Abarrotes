@@ -50,7 +50,10 @@ const autoIncrement = {
 for (const [coleccion, campo] of Object.entries(autoIncrement)) {
   const max = db[coleccion].find({}, { [campo]: 1 }).sort({ [campo]: -1 }).limit(1).toArray();
   const seq = max.length ? max[0][campo] : 0;
-  db.contadores.updateOne({ _id: coleccion }, { $max: { seq: seq } }, { upsert: true });
+  // $set (no $max): las colecciones se acaban de reimportar desde el dump, así que el
+  // máximo id de los datos es el valor correcto aunque el contador tuviera un número
+  // mayor de una ejecución anterior.
+  db.contadores.updateOne({ _id: coleccion }, { $set: { seq: seq } }, { upsert: true });
 }
 
 // ---------------------------------------------------------------- 3. Vistas
