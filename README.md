@@ -6,6 +6,24 @@ auditoría y reportes. La base de datos es **MongoDB** (migrada desde MySQL).
 
 ---
 
+## Descargar la versión lista para usar
+
+Para **solo usar** el sistema (sin instalar nada ni compilar):
+
+1. Descarga `TiendaAbarrotes-<versión>-win-x64.zip` de la página de
+   **[Releases](https://github.com/JoseNahumPrietoV/Tienda-Abarrotes/releases/latest)**.
+2. Descomprímelo y abre `TiendaAbarrotes.exe` (Windows 10/11 de 64 bits; no requiere .NET).
+   Si aparece *"Windows protegió su PC"*: **Más información → Ejecutar de todas formas**.
+3. Inicia sesión con los usuarios de demostración de la tabla del [paso 4](#4-iniciar-sesión).
+
+La app se conecta a la base de datos en el servidor. Por seguridad, el servidor **solo acepta conexiones
+desde redes autorizadas**; si aparece *"No se pudo conectar a MongoDB"*, pide que agreguen tu IP pública
+(la ves en <https://checkip.amazonaws.com>).
+
+Para trabajar con el código o correrlo todo en tu equipo, sigue la guía de abajo.
+
+---
+
 ## Cómo usar la plataforma (paso a paso)
 
 ### 1. Requisitos (una sola vez)
@@ -179,3 +197,48 @@ t.Commit();
 ```
 
 Los triggers de MySQL (movimientos de stock y auditoría) se ejecutan en el código dentro de la misma transacción.
+
+## Despliegue en servidor (EC2 Ubuntu + Podman) y Release
+
+### Servidor de base de datos
+
+En el servidor (Linux con Podman), copia `scripts/ec2/` y ejecuta:
+
+```bash
+bash instalar-mongo.sh <ip-publica-del-servidor>
+```
+
+| Qué hace | Detalle |
+|---|---|
+| Contenedor | `tienda-mongo` con Podman **sin root**, volumen `tienda_mongo_data`, `--restart=always` y *linger* para que arranque con el servidor |
+| Seguridad | Autenticación (keyFile + usuarios) y **TLS obligatorio** (CA propia + certificado del servidor) |
+| Usuarios | `tienda_admin` (root) y `tienda_app` (`readWrite` solo en `licoreria_db`); contraseñas aleatorias en `~/tienda-mongo/credenciales.env` (permisos 600) |
+| Recursos | Límite de 1 GB de RAM y caché de 0.5 GB para no competir con otros servicios |
+| Aislamiento | No toca otros contenedores, usuarios ni servicios. Se puede ejecutar varias veces (es idempotente) |
+
+Cargar datos (genera los JSON en tu equipo con `scripts/seed/generar_demo.py` o `scripts/migracion/sql_a_json.py`,
+súbelos junto con `scripts/migracion/inicializar.js` y ejecuta):
+
+```bash
+bash cargar-datos.sh <carpeta-json> <inicializar.js>
+```
+
+En el **Security Group** de AWS abre el puerto `27017/TCP` **solo para las IPs autorizadas**.
+
+### Paquete de Release
+
+```powershell
+.\scripts\publicar.ps1 -Version 1.0.0 -ConnectionString "mongodb://tienda_app:<contraseña>@<ip>:27017/licoreria_db?authSource=licoreria_db&directConnection=true&tls=true&tlsInsecure=true"
+```
+
+Genera `dist\TiendaAbarrotes-<versión>-win-x64.zip` con el `.exe` autocontenido, `appsettings.json` y `LEEME.txt`.
+`dist/` está en `.gitignore`: la cadena de conexión solo viaja dentro del `.zip`. Súbelo a un Release con:
+
+```powershell
+gh release create v1.0.0 dist\TiendaAbarrotes-1.0.0-win-x64.zip --title "v1.0.0" --notes "..."
+```
+
+> La app de escritorio se conecta directo a MongoDB, así que las credenciales de `tienda_app` van dentro del
+> paquete. Por eso el servidor solo tiene datos de demostración, el usuario solo tiene permisos sobre
+> `licoreria_db` y el puerto está restringido por IP. Para un producto público habría que poner una API entre
+> la app y la base de datos.
